@@ -1,6 +1,46 @@
 # Dziennik eksperymentów
 
-Stan na **2026-11-04** (po drugiej serii eksperymentów). Wszystkie liczby pochodzą z logów wklejonych z konsoli (uruchomienia lokalne na GPU, `device=cuda`);
+Aktualny stan: krótka diagnostyka całego connectomu zakończona; plan po prezentacji obejmuje
+przygotowanie i wykonanie długiego treningu. [Wyniki connectomu](wyniki_connectome.md) · [Dalszy plan](dalszy_plan.md).
+Dziennik zachowuje rzeczywiste wyniki i decyzje według dat; stare zalecenia nie zastępują aktualnego planu.
+
+## E32. Pełny MaleCNS: pilotaż, diagnostyka i koszt — 2026-11-21
+
+Import: 166 700 neuronów, 25 582 938 krawędzi. Pilotaż v2 zakończył 200 kroków z val exact 1,6655%
+i BCE 0,692623. Pierwsza próba wykonania pozostała nieudana, a późniejszy timeout/uśpienie i wznowienie
+zachowano w historii; ukończenie pilotażu nie oznacza wysokiej jakości.
+
+Diagnostyka 32 stałych przykładów: 0–300 kroków dało exact 50% i BCE 0,302710; jawna kontynuacja
+300–575 osiągnęła 100% i BCE 0,047972. Trzy kolejne oceny ≥95% zakończyły próbę zgodnie z protokołem.
+Na osobnych 64 przykładach train po dopasowaniu: 2/64, BCE 1,691404. Nie jest to ocena generalizacji.
+
+Porównanie pełnego batcha 1024 instrukcji: mediana 12,5901 s dla porcji 32 i 81,2777 s dla 128.
+Przyspieszenie 6,4557×, maks. różnica gradientów 9,3132×10⁻¹⁰. Każdy wariant: jedna rozgrzewka i trzy pomiary.
+Źródła: `runs/connectome_pilot_v2/`, `runs/connectome_diagnostics_v1/`, `runs/connectome_followup_v1/`.
+[Pełne podsumowanie i ograniczenia](wyniki_connectome.md). Długi trening jeszcze nieuruchomiony.
+
+## E31. Końcowe potwierdzenie procedury na grafie losowym — 2026-11-20
+
+Źródła: `runs/final_confirmation/suite.json`, `readiness.json`, `report.md` i 15 plików `best_evaluation.json`.
+Wszystkie 15 modeli trenowano od zera jedną ustaloną procedurą; wybór zapisano przed rozpoczęciem potwierdzeń.
+Status **`random_baseline_ready`**: wszystkie warunki jakości i stabilności zaliczone, trzy grupy po pięć ziaren.
+
+| Graf / podział | Test par | Test X | Test stanów | Cały rollout 16 kroków |
+|---|---:|---:|---:|---:|
+| 0 / 0 | 97,04% ± 1,60 pp | 95,52% ± 2,26 pp | 95,85% ± 1,96 pp | 62,01% |
+| 2 / 0 | 96,97% ± 0,98 pp | 95,66% ± 1,63 pp | 94,31% ± 2,02 pp | 59,95% |
+| 0 / 3 | 98,26% ± 0,86 pp | 96,91% ± 1,31 pp | 96,81% ± 1,13 pp | 74,49% |
+
+LR 0,003 do trzech walidacji ≥95% od 20k lub do limitu 30k, potem LR 0,0003 przez 5k.
+14 redukcji po jakości, jedna po limicie. Maksymalny spadek w stabilizacji 4,07 pp, różnica best–last 2,54 pp.
+Suma zapisanych czasów treningu 11,62 h, bez końcowej ewaluacji i przerw. Testy `best.pt` po wyborze na walidacji,
+2048 epizody, średnia ± SD; rollout nie był kryterium zaliczenia. Pełna enumeracja raportowana osobno.
+[Szczegóły i audyt](kontrola_slabych_ziaren.md). To nie porównanie przewagi procedury nad stałym LR lub GRU.
+Następny etap: [pełny connectome i parametry startowe](plan_connectome.md).
+
+## Archiwum E0–E30
+
+Stan historycznego wprowadzenia na **2026-11-04** (wpisy poniżej uzupełniano do E30). Wszystkie liczby tych wpisów pochodzą z logów wklejonych z konsoli (uruchomienia lokalne na GPU, `device=cuda`);
 nic nie zostało uzupełnione z pamięci. Jeśli czegoś tu nie ma, to znaczy, że tego jeszcze nie uruchamialiśmy.
 
 **Konwencje.** *exact* = dokładność całej liczby (wszystkie 6 bitów poprawne), liczona tylko na krokach z maską `measure`.
@@ -383,7 +423,7 @@ Bity 0-3: 0-0,2%, bit 4: ≤ 0,3%. Krok t = 0 nadal gorszy o 1-3 pp (0,97-0,98 v
 - **Korekta hipotezy z E29: `gain` po treningu WZRÓSŁ** z 8 do 12,9-14,6 (we wszystkich ziarnach), mimo weight decay na `gain`. Decay nie „zmniejsza gain poniżej wartości początkowej”.
   Nowa hipoteza: bez decay `gain` rośnie jeszcze bardziej (niezmierzone), duże wzmocnienie sprzyja nasyceniu i zapamiętywaniu par, a decay ogranicza ten wzrost. Sprawdzenie bez treningu: `gain` w checkpointach wcześniejszych biegów (bez decay, tylko `gain`, z wykluczeniem).
 
-## Co zostało do zrobienia (eksperymentalnie)
+## Historyczna lista dalszych prac po E30
 1. **Rate:** (zrobione: ocena `best.pt`, E30) opcjonalnie powtórzenie 5 ziaren z `cosine` i 10 000 kroków (stabilny koniec treningu, ziarno 3 zdąży wystartować).
 2. **Mechanizm:** porównać `gain` w checkpointach starszych biegów (wd = 0 vs z decay na `gain` vs z wykluczeniem), bez nowego treningu.
 3. **RQ7 (opcjonalnie):** `init_only` z kilkoma ziarnami dla LSTM i GRU 128; szum dla innych modeli niż GRU.

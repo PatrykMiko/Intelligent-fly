@@ -44,3 +44,30 @@ def test_load_and_summarize_two_models():
 def test_empty_root_gives_no_runs():
     with tempfile.TemporaryDirectory() as d:
         assert load_runs(d) == {}
+
+
+def test_best_summary_uses_saved_checkpoint_evaluation(tmp_path):
+    _fake_run(tmp_path, "rate", 0, _splits(0.1))
+    path = tmp_path / "rate/seed0/results.json"
+    result = json.loads(path.read_text())
+    result["best_step"] = 5
+    path.write_text(json.dumps(result))
+    metrics = {s: {"exact": e, "loss": 0.1, "bit_acc": [0.9] * 6} for s, e in _splits(0.9).items()}
+    (path.parent / "best_evaluation.json").write_text(json.dumps({
+        "step": 5, "metrics": metrics, "eval_protocol": "independent_v2", "eval_episodes": 2048, "task": {}}))
+    rows = summarize(load_runs(tmp_path, checkpoint="best"))
+    assert rows[0]["test_pairs"][0] == 0.9
+
+
+def test_summary_rejects_mixed_protocols_and_missing_seed_metrics(tmp_path):
+    import pytest
+    for seed in (0, 1):
+        _fake_run(tmp_path, "rate", seed, _splits(0.8))
+    runs = load_runs(tmp_path)
+    runs["rate"][0]["eval_protocol"] = "independent_v2"
+    with pytest.raises(ValueError, match="protokoły"):
+        summarize(runs)
+    runs["rate"][1]["eval_protocol"] = "independent_v2"
+    del runs["rate"][1]["final"]["test_pairs"]
+    with pytest.raises(ValueError, match="Brak metryki"):
+        summarize(runs)

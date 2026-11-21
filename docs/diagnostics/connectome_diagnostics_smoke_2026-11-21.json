@@ -1,0 +1,41 @@
+{
+  "scope": "technical smoke only; not completed memorization diagnostic",
+  "parent": {
+    "directory": "/home/patryk-mikos/PycharmProjects/Intelligent-fly/runs/connectome_pilot_v2/rate_full_malecns_pilot/seed0",
+    "step": 200,
+    "source_sha256": "1528a458a5c3a6548dbf76729fe59e94168a2293699a801881b11e16370966af",
+    "graph_sha256": "9be5a0112f0239d46f50cd972ec34a26272768359154cee818c704aba7554795",
+    "files": {
+      "last.pt": "44e8951bdf128497f99ed637e6978d75972a1a5f887492c28e79ab00ba3d7bc4",
+      "graph.npz": "ee6303299d812602140b279488f3006d742e2e6987676a1e720b8fe292537589",
+      "config.yaml": "7c2cc5166252ceb89131000d8ed0d2b1e536e0992baf11aa6862c761c9575430",
+      "results.json": "79b7800b9582269a2cf476f925948454ddef19903dc14f2934dac1e39e86ae05"
+    }
+  },
+  "source_sha256": "1547ed9d3915bbd3d2ac0e42d8c5994ca9c362ca970e9cbbfbb6b97c550a0cd7",
+  "tests": {
+    "cpu_full_passed": 140,
+    "cpu_full_cuda_skipped": 5,
+    "gpu_targeted_passed": 15
+  },
+  "full_graph_smoke": {
+    "completed_steps": 10,
+    "resumed_from_step": 5,
+    "checkpoint_steps": 300,
+    "step_seconds_samples": [
+      0.4897497799975099,
+      0.37561069200455677,
+      0.3775104710002779,
+      0.37776347900216933,
+      0.3772489190014312,
+      0.7954778650018852,
+      0.3774236800018116,
+      0.3769999989963253,
+      0.3769891580013791,
+      0.3775857229993562
+    ],
+    "step_seconds_median": 0.37746707550104475,
+    "checkpoint_path": "runs/connectome_diagnostics_smoke/last.pt",
+    "supervisor_resume": true
+  }
+}

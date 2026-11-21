@@ -1,5 +1,13 @@
 # Pytania badawcze i hipotezy (SZKIC)
 
+**Stan projektu, 21 listopada 2026:** punkt odniesienia na grafie losowym oraz krótka diagnostyka
+pełnego connectomu zakończone. Zapamiętanie 32 przykładów nie rozstrzyga hipotez o generalizacji ani anatomii.
+[Wyniki](wyniki_connectome.md) · [Dalszy plan](dalszy_plan.md) · [Porównania badawcze](plan_connectome.md).
+Poniższe hipotezy zachowują historyczną treść i nie są nową prerejestracją. Przed potwierdzeniami
+zamkniemy osobny protokół; różnica mniejsza niż jedno SD nie dowodzi równoważności.
+
+Poniższy cytat opisuje historyczny moment utworzenia szkicu, sprzed wyników; obecnie wyniki małego grafu już znamy.
+
 > **Status: szkic do zatwierdzenia przez zespół PRZED pierwszym eksperymentem.** Po zatwierdzeniu
 > zróbcie commit z datą i nie edytujcie treści hipotez - nowe obserwacje dopisujcie na dole w sekcji
 > „Aktualizacje po wynikach”. To krok 2 z listy 30 kroków.
@@ -110,3 +118,26 @@ Wszystkie wnioski na podstawie ≥ 5 ziaren; raportujemy średnią ± odchylenie
 ### 2026-11-08 (E30)
 - **Korekta mechanizmu:** `gain` po treningu z weight decay wzrósł z 8 do 12,9-14,6 (nie zmalał). Hipoteza „decay zmniejsza gain” jest nieprawdziwa. Aktualna (niezmierzona): decay na `gain` ogranicza jego WZROST, a duży `gain` sprzyja przeuczeniu.
 - **RQ1 / H1a i RQ3 / H3:** Rate (`rate_best`, mały graf losowy, `best.pt`): test_pairs 0,757 ± 0,145 (5 ziaren), 0,819 ± 0,049 dla czterech, które wystartowały. GRU ≈ 0,98, MLP 0,92-0,99. H3 zgodna z danymi; H1a dopiero na connectome.
+
+### 2026-11-20 (końcowe potwierdzenia procedury, 15 treningów)
+
+- **Procedura startowa:** wszystkie grupy graf/podział 0/0, 2/0, 0/3 zaliczyły ustalone warunki.
+  Test par: 97,04% ± 1,60 pp, 96,97% ± 0,98 pp, 98,26% ± 0,86 pp. Stabilność końcówki potwierdzona w tej serii;
+  nie oznacza to znalezienia optimum hiperparametrów ani gwarancji dla dowolnego grafu.
+- **RQ1/RQ2:** nadal bez wyniku na biologicznym connectomie. Udany mały graf uzasadnia rozpoczęcie tego etapu,
+  nie dowodzi wpływu anatomii. **RQ3:** ta seria nie jest nowym porównaniem Rate–GRU przy dopasowanym budżecie.
+- **Rollout:** całe sekwencje 16 kroków poprawne średnio w 62,01%, 59,95%, 74,49% przypadków.
+  To sprzężenie własnych odpowiedzi przy resecie stanu sieci, nie test pamięci `init_only`.
+  Ewentualną poprawę na connectomie i trening na własnych przewidywaniach traktujemy jako przyszłe pytania badawcze,
+  nie przewidywane wyniki. Sama informacja o błędnym stanie nie wystarcza do odtworzenia poprawnej historii.
+
+### 2026-11-21 — pełny MaleCNS, pilotaż i diagnostyka
+
+- **RQ1:** model na pełnym zadeklarowanym grafie potrafi dopasować 32 przykłady przy zamrożonych
+  indywidualnych synapsach. Nie rozstrzyga to hipotezy, że sama anatomia wystarcza: uczone są wejścia,
+  odczyt, bias, alpha i gain. Pilotaż 200 kroków miał val exact 1,6655%.
+- **RQ2/RQ3:** bez nowych porównań topologii i modeli odniesienia na pełnej skali; pozostają otwarte.
+- **RQ4/RQ7:** generalizacja i rollout pełnego connectomu nadal wymagają badań. Dopasowanie 32 przykładów
+  nie jest ich oceną; osobna próbka train miała po dopasowaniu tylko 2/64 poprawne odpowiedzi.
+- **Koszt:** porcja 32 przy pełnym batchu 1024 instrukcji dała medianę 12,59 s zamiast 81,28 s;
+  zgodność gradientów potwierdzona. To wynik wykonania, nie dowód lepszej jakości modelu.

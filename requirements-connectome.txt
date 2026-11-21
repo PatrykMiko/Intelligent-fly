@@ -1,0 +1,2 @@
+# Optional reader for official MaleCNS Feather exports; keep existing PyTorch.
+pyarrow>=16.0

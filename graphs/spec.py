@@ -13,6 +13,8 @@ Role neuronów:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
+import json
 
 import numpy as np
 
@@ -55,18 +57,69 @@ class GraphSpec:
         return np.bincount(self.src, minlength=self.n)
 
     def inhibitory_fraction(self) -> float:
-        return float((self.sign < 0).mean())
+        return float((self.sign < 0).mean()) if self.n_edges else 0.0
+
+    def validate(self) -> "GraphSpec":
+        if self.n <= 0 or len(self.motor_idx) != 6:
+            raise ValueError("Graf wymaga n > 0 i sześciu grup wyjściowych")
+        for name in ("src", "dst", "sign", "mag"):
+            a = np.asarray(getattr(self, name))
+            if a.ndim != 1 or len(a) != self.n_edges:
+                raise ValueError(f"Niepoprawny kształt {name}")
+        for a in (self.src, self.dst, self.input_idx, self.sensor_idx, *self.motor_idx):
+            a = np.asarray(a)
+            if a.ndim != 1 or a.dtype.kind not in "iu" or ((a < 0) | (a >= self.n)).any():
+                raise ValueError("Indeksy neuronów muszą być całkowite i należeć do [0, n)")
+        if any(len(np.unique(a)) != len(a) for a in (self.input_idx, self.sensor_idx)):
+            raise ValueError("Powtórzone neurony wewnątrz grupy wejściowej")
+        if any(len(a) == 0 for a in (self.input_idx, self.sensor_idx, *self.motor_idx)):
+            raise ValueError("Grupy wejścia, czucia i każdej nogi muszą być niepuste")
+        roles = np.concatenate(self.motor_idx)
+        if len(np.unique(roles)) != len(roles):
+            raise ValueError("Grupy wyjściowe nie mogą zawierać powtórzonych neuronów")
+        if not np.isin(self.sign, [-1, 1]).all() or not (np.isfinite(self.mag) & (self.mag > 0)).all():
+            raise ValueError("Wymagane znaki ±1 i dodatnie skończone moduły wag")
+        return self
+
+    def fingerprint(self) -> str:
+        """Identyfikator struktury, wag, ról i pochodzenia danych, niezależny od kompresji NPZ."""
+        h = hashlib.sha256()
+        h.update(str(self.n).encode())
+        for a in (self.src, self.dst, self.sign, self.mag, self.input_idx, self.sensor_idx, *self.motor_idx):
+            a = np.asarray(a)
+            a = np.ascontiguousarray(a, dtype="<i8" if a.dtype.kind in "iu" else "<f4")
+            h.update(str(a.shape).encode())
+            h.update(a.dtype.str.encode())
+            h.update(memoryview(a).cast("B"))
+        h.update(json.dumps(self.meta, sort_keys=True, ensure_ascii=False).encode())
+        return h.hexdigest()
 
     def save(self, path) -> None:
-        np.savez_compressed(path, n=self.n, src=self.src, dst=self.dst, sign=self.sign, mag=self.mag,
-                            input_idx=self.input_idx, sensor_idx=self.sensor_idx,
-                            motor_idx=np.array(self.motor_idx, dtype=object), allow_pickle=True)
+        self.validate()
+        np.savez_compressed(path, format_version=2, n=self.n, src=self.src, dst=self.dst,
+                            sign=self.sign, mag=self.mag, input_idx=self.input_idx, sensor_idx=self.sensor_idx,
+                            motor_all=np.concatenate(self.motor_idx),
+                            motor_offsets=np.cumsum([0] + [len(a) for a in self.motor_idx]),
+                            meta=json.dumps(self.meta, sort_keys=True, ensure_ascii=False))
 
     @staticmethod
-    def load(path) -> "GraphSpec":
-        z = np.load(path, allow_pickle=True)
-        return GraphSpec(int(z["n"]), z["src"], z["dst"], z["sign"], z["mag"], z["input_idx"], z["sensor_idx"],
-                         list(z["motor_idx"]))
+    def load(path, *, trusted_legacy: bool = False) -> "GraphSpec":
+        with np.load(path, allow_pickle=trusted_legacy) as z:
+            if "format_version" in z:
+                if int(z["format_version"]) != 2:
+                    raise ValueError("Nieobsługiwana wersja grafu")
+                offsets = z["motor_offsets"]
+                if len(offsets) != 7 or offsets[0] != 0 or offsets[-1] != len(z["motor_all"]) or (np.diff(offsets) <= 0).any():
+                    raise ValueError("Niepoprawne granice grup wyjściowych")
+                motors = [z["motor_all"][a:b] for a, b in zip(offsets[:-1], offsets[1:])]
+                meta = json.loads(str(z["meta"]))
+            else:
+                if not trusted_legacy:
+                    raise ValueError("Stary NPZ używa pickle; dla własnych danych użyj trusted_legacy=True i zapisz ponownie")
+                motors = [np.asarray(a, dtype=np.int64) for a in z["motor_idx"]]
+                meta = {}
+            return GraphSpec(int(z["n"]), z["src"], z["dst"], z["sign"], z["mag"],
+                             z["input_idx"], z["sensor_idx"], motors, meta).validate()
 
 
 # ------------------------------------------------------------ graf zastępczy (mały)

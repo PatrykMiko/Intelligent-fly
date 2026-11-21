@@ -1,6 +1,17 @@
 .venv/
 __pycache__/
 *.pyc
+*.pyo
 runs/
 *.pt
 .pytest_cache/
+.idea/
+.vscode/
+.ruff_cache/
+.coverage
+htmlcov/
+.DS_Store
+Thumbs.db
+
+# Downloaded biological data and processed graph snapshots
+data/

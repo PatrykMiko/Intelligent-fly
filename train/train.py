@@ -1,25 +1,19 @@
-"""Pętla treningowa (BPTT, Adam, logi CSV, checkpointy).
+"""Trening z walidacją, telemetrią, przenośnymi checkpointami i wznawianiem.
 
-Użycie (z katalogu głównego repo):
-    python -m train.train --config experiments/configs/gru.yaml
-    python -m train.train --config experiments/configs/gru.yaml --set seed=1 model.hidden=64 train.steps=2000
-    # opcjonalnie: --set train.lr_schedule=cosine   (spadek lr do 0 pod koniec treningu)
-    #              --set train.weight_decay=0.05    (AdamW; domyślnie 0 = zwykły Adam)
-    #              --set "train.wd_exclude=[gain,bias,alpha_logit,b_out]"   (te parametry bez decay)
-
-Wyniki w  runs/<name>/seed<seed>/ :
-    config.yaml   pełny (po nadpisaniach) config tego przebiegu
-    metrics.csv   wiersze: step, split, loss, exact, bit0..bit5, n_steps
-    best.pt       checkpoint z najlepszą dokładnością całej liczby na `val`
-    last.pt       ostatni checkpoint
-    results.json  końcowe metryki per podział + liczba parametrów + czas
+python -m train.train --config experiments/configs/rate_best.yaml --set name=nowy_bieg
+python -m train.train --resume runs/nowy_bieg/seed0
+Testy są odroczone do scripts.eval_checkpoints; train.evaluate_tests=true włącza je po treningu.
 """
 from __future__ import annotations
 
 import argparse
 import copy
 import csv
+import hashlib
 import json
+import math
+import platform
+import subprocess
 import time
 from pathlib import Path
 
@@ -29,170 +23,335 @@ import torch.nn as nn
 import yaml
 
 from models import build_model_from_cfg, count_params
-from task import SPLITS, Splits, TaskConfig, make_batch
+from task import Splits, TaskConfig, make_batch
+from train.checkpoints import atomic_save, load_checkpoint, model_from_checkpoint
+from train.diagnostics import diagnose
+from train.evaluation import EVAL_SPLITS, PROTOCOLS, evaluate, make_eval_sets, to_torch
+from train.validation_gate import ValidationGate
 
 LN2 = float(np.log(2.0))
-EVAL_SPLITS = tuple(s for s in SPLITS if s != "train")
 
 
-# ------------------------------------------------------------------ config
 def deep_set(d: dict, dotted: str, value) -> None:
     keys = dotted.split(".")
+    if any(not k for k in keys):
+        raise ValueError(f"Niepoprawny klucz: {dotted}")
     for k in keys[:-1]:
         d = d.setdefault(k, {})
     d[keys[-1]] = value
 
 
-def load_config(path: str, overrides: list[str]) -> dict:
+def load_config(path, overrides=()) -> dict:
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     for item in overrides or []:
-        key, _, raw = item.partition("=")
+        key, sep, raw = item.partition("=")
+        if not sep or not key:
+            raise ValueError(f"Nadpisanie musi mieć postać klucz=wartość: {item}")
         deep_set(cfg, key, yaml.safe_load(raw))
     return cfg
 
 
-# ------------------------------------------------------------------ dane
-KEYS = ("screens", "legs_in", "targets", "measure")
-
-
-def to_torch(batch: dict, device) -> dict:
-    return {k: torch.as_tensor(batch[k]).to(device) for k in KEYS}
-
-
-@torch.no_grad()
-def evaluate(model: nn.Module, data: dict, chunk: int = 256) -> dict:
-    """Metryki liczone tylko na krokach z maską `measure`."""
-    was_training = model.training
-    model.eval()
-    n = data["screens"].shape[0]
-    steps = loss_sum = exact_sum = 0.0
-    bit_sum = torch.zeros(6, device=data["screens"].device)
-    for i in range(0, n, chunk):
-        sl = slice(i, i + chunk)
-        logits = model(data["screens"][sl], data["legs_in"][sl])
-        tgt, m = data["targets"][sl], data["measure"][sl].float()
-        bce = nn.functional.binary_cross_entropy_with_logits(logits, tgt, reduction="none")
-        correct = ((logits > 0).float() == tgt).float()
-        loss_sum += float((bce.mean(-1) * m).sum())
-        exact_sum += float((correct.min(-1).values * m).sum())
-        bit_sum += (correct * m[..., None]).sum((0, 1))
-        steps += float(m.sum())
-    model.train(was_training)
-    d = max(steps, 1.0)
-    return {"loss": loss_sum / d, "exact": exact_sum / d, "bit_acc": (bit_sum / d).tolist(), "n_steps": int(steps)}
-
-
-def make_eval_sets(splits: Splits, task_cfg: TaskConfig, n_episodes: int, device) -> dict:
-    rng = np.random.default_rng(task_cfg.split_seed + 12345)         # stałe zbiory ewaluacyjne dla wszystkich ziaren
-    return {s: to_torch(make_batch(splits, s, n_episodes, task_cfg, rng), device) for s in EVAL_SPLITS}
-
-
-# ------------------------------------------------------------------ optymalizator
-def build_optimizer(model: nn.Module, tcfg: dict):
-    """Adam (weight_decay = 0, jak dotychczas) albo AdamW.
-
-    train.weight_decay: współczynnik AdamW (domyślnie 0).
-    train.wd_exclude:   lista fragmentów nazw parametrów, które NIE są zmniejszane przez weight decay
-                        (np. [gain, bias, alpha_logit, b_out] dla Rate: decay tylko na W_in, W_sens, v).
-    """
-    lr = float(tcfg.get("lr", 3e-3))
-    wd = float(tcfg.get("weight_decay", 0.0))
-    if wd <= 0:
-        return torch.optim.Adam(model.parameters(), lr=lr)
+def build_optimizer(model, tcfg):
+    lr, wd = float(tcfg.get("lr", 3e-3)), float(tcfg.get("weight_decay", 0))
+    if lr <= 0 or wd < 0:
+        raise ValueError("lr musi być dodatni, a weight_decay nieujemny")
     excl = list(tcfg.get("wd_exclude") or [])
-    decay, no_decay = [], []
+    groups = {}
     for name, p in model.named_parameters():
-        (no_decay if any(e in name for e in excl) else decay).append(p)
-    groups = [{"params": decay, "weight_decay": wd}]
-    if no_decay:
-        groups.append({"params": no_decay, "weight_decay": 0.0})
-    return torch.optim.AdamW(groups, lr=lr)
+        if not p.requires_grad:
+            continue
+        scale = 1.0
+        if name in ("gain", "alpha_logit", "bias", "b_out"):
+            scale = float(tcfg.get("dynamics_lr_scale", 1.0))
+        if name == "gain":
+            scale = float(tcfg.get("gain_lr_scale", scale))
+        if scale <= 0:
+            raise ValueError("Skale learning rate muszą być dodatnie; do zamrożenia gain użyj model.train_gain=false")
+        decay = 0.0 if any(e in name for e in excl) else wd
+        groups.setdefault((decay, scale), []).append(p)
+    params = [{"params": groups[key], "weight_decay": key[0], "lr": lr * key[1],
+               "group_name": f"wd{key[0]:g}_scale{key[1]:g}"}
+              for key in sorted(groups, reverse=True)]
+    cls = torch.optim.AdamW if wd > 0 else torch.optim.Adam
+    return cls(params, lr=lr)
 
 
-# ------------------------------------------------------------------ główna pętla
-def run(cfg: dict) -> dict:
+def source_fingerprint():
+    root = Path(__file__).resolve().parents[1]
+    h = hashlib.sha256()
+    for directory in ("train", "models", "graphs", "task", "scripts", "experiments"):
+        for p in sorted((root / directory).rglob("*.py")):
+            h.update(str(p.relative_to(root)).encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def runtime_info(device):
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        commit = None
+    return {"python": platform.python_version(), "torch": str(torch.__version__), "numpy": np.__version__,
+            "device": str(device), "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+            "threads": torch.get_num_threads(), "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
+            "cuda_version": torch.version.cuda, "git_commit": commit, "source_sha256": source_fingerprint()}
+
+
+def write_json(path, data):
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def _trim_csv(path, step):
+    if not path.exists():
+        return
+    with path.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        fields = reader.fieldnames
+        rows = [r for r in reader if int(r["step"]) <= step]
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def backward_batch(model, batch, microbatch_size, progress=None):
+    """Suma ważonych strat daje ten sam gradient co cały batch. Resetowany Rate porcjuje instrukcje."""
+    data = {k: batch[k] for k in ("screens", "legs_in", "targets")}
+    if getattr(model, "reset_each_step", False):
+        data = {k: v.reshape(-1, 1, v.shape[-1]) for k, v in data.items()}
+    n = len(data["screens"])
+    chunk = microbatch_size or n
+    total_loss = 0.0
+    for i in range(0, n, chunk):
+        if progress: progress("forward", i, n)
+        logits = model(data["screens"][i:i + chunk], data["legs_in"][i:i + chunk])
+        loss = nn.functional.binary_cross_entropy_with_logits(logits, data["targets"][i:i + chunk])
+        if not torch.isfinite(loss):
+            raise FloatingPointError("Niefinitywna strata treningowa")
+        weighted = loss * (len(logits) / n)
+        if progress: progress("backward", i, n)
+        weighted.backward()
+        total_loss += float(weighted.detach())
+        if progress: progress("microbatch_complete", min(i + chunk, n), n)
+    return total_loss
+
+
+def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> dict:
+    cfg = copy.deepcopy(cfg)
     seed = int(cfg.get("seed", 0))
+    run_dir = Path(cfg.get("out_dir", "runs")) / cfg["name"] / f"seed{seed}"
+    if not resume and run_dir.exists() and any(run_dir.iterdir()):
+        raise FileExistsError(f"Katalog przebiegu nie jest pusty: {run_dir}. Ustaw inną name lub out_dir, aby zachować istniejące wyniki.")
+    tcfg = cfg["train"]
+    tcfg.setdefault("eval_protocol", "independent_v2")
+    tcfg.setdefault("evaluate_tests", False)
+    steps, bs = int(tcfg["steps"]), int(tcfg.get("batch_size", 128))
+    eval_every, log_every = int(tcfg.get("eval_every", 250)), int(tcfg.get("log_every", 50))
+    n_eval, chunk = int(tcfg.get("eval_episodes", 512)), int(tcfg.get("eval_chunk", 64))
+    microbatch = int(tcfg.get("microbatch_size", 0))
+    diag_size = int(tcfg.get("diagnostic_batch_size", 4))
+    checkpoint_every = int(tcfg.get("checkpoint_every", eval_every))
+    show_progress = bool(tcfg.get("progress", False))
+    clip = float(tcfg.get("grad_clip", 1))
+    schedule = tcfg.get("lr_schedule", "constant")
+    if min(steps, bs, eval_every, log_every, n_eval, chunk, diag_size, checkpoint_every) < 1 or microbatch < 0 or clip < 0:
+        raise ValueError("Niepoprawne rozmiary, interwały lub grad_clip")
+    if schedule not in ("constant", "cosine", "validation_gate") or tcfg["eval_protocol"] not in PROTOCOLS:
+        raise ValueError("Nieznany harmonogram lub protokół ewaluacji")
+    if stop_after is not None and stop_after < 1:
+        raise ValueError("stop_after musi być dodatni")
+    if "num_threads" in tcfg:
+        torch.set_num_threads(int(tcfg["num_threads"]))
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     dev = cfg.get("device", "auto")
-    device = torch.device("cuda" if dev == "auto" and torch.cuda.is_available() else ("cpu" if dev == "auto" else dev))
-
+    device = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if dev == "auto" else dev)
+    if device.type == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA jest niedostępna. Zainstaluj PyTorch z CUDA lub ustaw device=cpu.")
     task_cfg = TaskConfig(**cfg.get("task", {}))
     splits = Splits(task_cfg)
-    tcfg = cfg["train"]
-    model = build_model_from_cfg(cfg).to(device)
-    n_params = count_params(model)
-
-    run_dir = Path(cfg.get("out_dir", "runs")) / cfg["name"] / f"seed{seed}"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    with open(run_dir / "config.yaml", "w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
-
-    print(f"[{cfg['name']} seed={seed}] parametry: {n_params:,}  urządzenie: {device}  strata zgadywania = ln2 = {LN2:.4f}")
-    print("podziały:", splits.describe())
-
-    eval_sets = make_eval_sets(splits, task_cfg, int(tcfg.get("eval_episodes", 512)), device)
+    ck = load_checkpoint(run_dir / "last.pt") if resume else None
+    gate = ValidationGate(tcfg, ck.get('validation_gate') if ck else None) if schedule == 'validation_gate' else None
+    if gate and ck and 'validation_gate' not in ck:
+        raise ValueError('Brak stanu validation_gate w checkpointcie')
+    code_hash = source_fingerprint()
+    if ck and ck.get("source_sha256", code_hash) != code_hash:
+        raise ValueError("Kod zmienił się od zapisu checkpointu; przywróć wersję kodu albo rozpocznij nowy bieg")
+    if ck and ck["cfg"] != cfg:
+        raise ValueError("Wznowienie wymaga dokładnie tej samej konfiguracji, także liczby kroków")
+    if ck and "optimizer" not in ck:
+        raise ValueError("Historyczny checkpoint nie zawiera optymalizatora; nie można wznowić dokładnie")
+    model = model_from_checkpoint(ck, run_dir / "last.pt", device) if ck else build_model_from_cfg(cfg).to(device)
     opt = build_optimizer(model, tcfg)
-    steps, bs = int(tcfg["steps"]), int(tcfg.get("batch_size", 128))
-    sched = (torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps)
-             if tcfg.get("lr_schedule") == "cosine" else None)      # domyślnie wyłączone (stała lr)
-    clip = float(tcfg.get("grad_clip", 1.0))
-    eval_every, log_every = int(tcfg.get("eval_every", 250)), int(tcfg.get("log_every", 50))
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=steps) if schedule == "cosine" else None
+    start, best_val, best_step, best_metrics, elapsed = 0, -1.0, 0, {}, 0.0
+    run_dir.mkdir(parents=True, exist_ok=True)
+    def progress(phase, step=0, completed=0, total=0):
+        if show_progress:
+            write_json(run_dir / "progress.json", {"phase": phase, "step": step, "total_steps": steps,
+                       "instructions_complete": completed, "instructions_total": total, "updated_unix": time.time()})
+    progress("preparing_graph", start)
+    graph_artifact = ck.get("graph_artifact") if ck else None
+    if not resume:
+        (run_dir / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        write_json(run_dir / "environment.json", runtime_info(device))
+        if hasattr(model, "graph"):
+            from graphs.diagnostics import graph_report
+            model.graph.save(run_dir / "graph.npz")
+            graph_artifact = {"file": "graph.npz", "sha256": model.graph.fingerprint()}
+            write_json(run_dir / "graph_report.json", graph_report(model.graph, model.K))
+    if ck:
+        opt.load_state_dict(ck["optimizer"])
+        if sched:
+            sched.load_state_dict(ck["scheduler"])
+        rng.bit_generator.state = ck["numpy_rng"]
+        torch.set_rng_state(ck["torch_rng"])
+        if device.type == "cuda" and ck.get("cuda_rng"):
+            torch.cuda.set_rng_state_all(ck["cuda_rng"])
+        start, best_val, best_step = ck["step"], ck["best_val_exact"], ck["best_step"]
+        best_metrics, elapsed = ck["best_metrics"], ck["seconds"]
+        for filename in ("metrics.csv", "telemetry.csv"):
+            _trim_csv(run_dir / filename, start)
+    # Oddzielny RNG diagnostyki; ewaluacja na CPU, na GPU przenosimy tylko aktualną porcję.
+    diag = to_torch(make_batch(splits, "train", diag_size, task_cfg,
+                              np.random.default_rng(87654 + task_cfg.split_seed)), device)
+    val_sets = make_eval_sets(splits, task_cfg, n_eval, "cpu", tcfg["eval_protocol"], selected=("val",))
+    t0 = time.perf_counter()
+    last_eval = ck.get("last_eval", {}) if ck else {}
 
-    csv_path = run_dir / "metrics.csv"
-    fields = ["step", "split", "loss", "exact"] + [f"bit{i}" for i in range(6)] + ["n_steps"]
-    best_val, t0, last_eval = -1.0, time.time(), {}
-    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields)
-        w.writeheader()
+    def checkpoint(step):
+        payload = {"format_version": 2, "source_sha256": code_hash, "model": model.state_dict(), "cfg": cfg, "step": step,
+                   "optimizer": opt.state_dict(), "scheduler": sched.state_dict() if sched else None,
+                   "numpy_rng": rng.bit_generator.state, "torch_rng": torch.get_rng_state(),
+                   "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else [],
+                   "best_val_exact": best_val, "best_step": best_step, "best_metrics": best_metrics,
+                   "last_eval": last_eval, "seconds": elapsed + time.perf_counter() - t0}
+        if graph_artifact:
+            payload["graph_artifact"] = graph_artifact
+        if ck and "lineage" in ck:
+            payload["lineage"] = ck["lineage"]
+        if gate:
+            payload['validation_gate'] = copy.deepcopy(gate.state)
+        return payload
 
-        def log_row(step, split, m):
-            row = {"step": step, "split": split, "loss": m["loss"], "exact": m.get("exact", ""), "n_steps": m.get("n_steps", "")}
-            for i in range(6):
-                row[f"bit{i}"] = m["bit_acc"][i] if "bit_acc" in m else ""
-            w.writerow(row); fh.flush()
-
-        model.train()
-        for step in range(1, steps + 1):
-            b = to_torch(make_batch(splits, "train", bs, task_cfg, rng), device)
-            loss = nn.functional.binary_cross_entropy_with_logits(model(b["screens"], b["legs_in"]), b["targets"])
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            if clip > 0:
-                nn.utils.clip_grad_norm_(model.parameters(), clip)
-            opt.step()
-            if sched is not None:
-                sched.step()
-            if step % log_every == 0:
-                log_row(step, "train_batch", {"loss": loss.item()})
-            if step % eval_every == 0 or step == steps:
-                last_eval = {s: evaluate(model, d) for s, d in eval_sets.items()}
-                for s, m in last_eval.items():
-                    log_row(step, s, m)
-                v = last_eval["val"]
-                gtxt = f" | gain {model.gain.item():.2f}" if hasattr(model, "gain") else ""
-                print(f"  krok {step:6d} | train {loss.item():.4f} | val loss {v['loss']:.4f} exact {v['exact']:.3f} "
-                      f"| test_pairs {last_eval['test_pairs']['exact']:.3f} test_x {last_eval['test_x']['exact']:.3f} "
-                      f"test_states {last_eval['test_states']['exact']:.3f}" + gtxt)
-                if v["exact"] > best_val:
-                    best_val = v["exact"]
-                    torch.save({"model": model.state_dict(), "cfg": cfg, "step": step}, run_dir / "best.pt")
-    torch.save({"model": model.state_dict(), "cfg": cfg, "step": steps}, run_dir / "last.pt")
-    results = {"name": cfg["name"], "seed": seed, "n_params": n_params, "steps": steps,
-               "seconds": round(time.time() - t0, 1), "ln2": LN2,
-               "final_gain": (model.gain.item() if hasattr(model, "gain") else None), "final": last_eval, "best_val_exact": best_val}
-    with open(run_dir / "results.json", "w", encoding="utf-8") as f:
-        json.dump(results, f, indent=2)
-    return results
+    fields = ["step", "split", "loss", "exact", "n_steps"] + [f"bit{i}" for i in range(6)]
+    diag_fields = ["step", "grad_norm", "seconds"] + [f"lr/{g['group_name']}" for g in opt.param_groups] + list(diagnose(model, diag))
+    step = start
+    print(f"[{cfg['name']} seed={seed}] {count_params(model):,} parametrów, {device}, krok {start}/{steps}", flush=True)
+    with (run_dir / "metrics.csv").open("a" if resume else "w", newline="", encoding="utf-8") as mf, \
+         (run_dir / "telemetry.csv").open("a" if resume else "w", newline="", encoding="utf-8") as tf:
+        mw, tw = csv.DictWriter(mf, fields), csv.DictWriter(tf, diag_fields)
+        if not resume:
+            mw.writeheader(); tw.writeheader()
+            mf.flush(); tf.flush()
+            # Bezpieczny punkt startowy, także gdy awaria nastąpi przed pierwszą walidacją.
+            atomic_save(checkpoint(0), run_dir / "last.pt")
+        try:
+            for step in range(start + 1, steps + 1):
+                if gate and step > gate.state['end_step']:
+                    step -= 1
+                    break
+                model.train()
+                step_started = time.perf_counter()
+                progress("generating_batch", step)
+                batch = to_torch(make_batch(splits, "train", bs, task_cfg, rng), device)
+                opt.zero_grad(set_to_none=True)
+                loss = backward_batch(model, batch, microbatch,
+                                      (lambda phase, done, total: progress(phase, step, done, total)) if show_progress else None)
+                progress("optimizer", step)
+                grad_norm = float(nn.utils.clip_grad_norm_(model.parameters(), clip if clip > 0 else float("inf"),
+                                                           error_if_nonfinite=True))
+                opt.step()
+                if not all(torch.isfinite(p).all() for p in model.parameters()):
+                    raise FloatingPointError("Niefinitywne parametry po aktualizacji")
+                if sched:
+                    sched.step()
+                if step % log_every == 0:
+                    mw.writerow({"step": step, "split": "train_batch", "loss": loss})
+                    mf.flush()
+                if step % eval_every == 0 or step == steps or step == stop_after:
+                    progress("validation", step)
+                    last_eval = {"val": evaluate(model, val_sets["val"], chunk)}
+                    v = last_eval["val"]
+                    mw.writerow({"step": step, "split": "val", "loss": v["loss"], "exact": v["exact"],
+                                 "n_steps": v["n_steps"], **{f"bit{i}": x for i, x in enumerate(v["bit_acc"])}})
+                    telemetry = diagnose(model, diag)
+                    if not all(math.isfinite(v) for v in telemetry.values()):
+                        raise FloatingPointError("Niefinitywna telemetria")
+                    tw.writerow({"step": step, "grad_norm": grad_norm, "seconds": elapsed + time.perf_counter() - t0,
+                                 **{f"lr/{g['group_name']}": g["lr"] for g in opt.param_groups}, **telemetry})
+                    mf.flush(); tf.flush()
+                    improved = v["exact"] > best_val
+                    if improved:
+                        best_val, best_step, best_metrics = v["exact"], step, copy.deepcopy(last_eval)
+                    # Redukcja dotyczy następnej aktualizacji; telemetria powyżej opisuje wykonany krok.
+                    if gate and step % eval_every == 0 and gate.observe(step, v['exact']):
+                        for group in opt.param_groups:
+                            group['lr'] *= gate.policy['factor']
+                        print(f"  redukcja LR w kroku {step}; powód: {gate.state.get('trigger_reason', 'validation')}; "
+                              f"stabilizacja do {gate.state['end_step']}", flush=True)
+                    payload = checkpoint(step)
+                    if improved:
+                        atomic_save(payload, run_dir / "best.pt")
+                    progress("checkpoint", step)
+                    atomic_save(payload, run_dir / "last.pt")
+                    print(f"  {step:6d} train={loss:.4f} val={v['exact']:.4f} loss={v['loss']:.4f} "
+                          f"grad={grad_norm:.3g} gain={telemetry.get('gain', '-')}", flush=True)
+                elif step % checkpoint_every == 0:
+                    progress("checkpoint", step)
+                    atomic_save(checkpoint(step), run_dir / "last.pt")
+                progress("step_complete", step)
+                if show_progress:
+                    print(f"  postęp {step}/{steps}: loss={loss:.5f}, czas={time.perf_counter()-step_started:.2f} s", flush=True)
+                if step == stop_after and step < steps:
+                    return {"status": "interrupted", "step": step, "run_dir": str(run_dir)}
+        except (FloatingPointError, RuntimeError) as exc:
+            progress("failed", step)
+            write_json(run_dir / "failure.json", {"step": step, "error": str(exc), "last_valid_checkpoint": "last.pt"})
+            raise
+    # Wybór checkpointu jest już zamknięty. Testy są opcjonalne i nigdy nie trafiają do pętli treningu.
+    if tcfg["evaluate_tests"]:
+        sets = make_eval_sets(splits, task_cfg, n_eval, "cpu", tcfg["eval_protocol"])
+        last_eval = {s: evaluate(model, d, chunk) for s, d in sets.items()}
+        best_model = model_from_checkpoint(load_checkpoint(run_dir / "best.pt"), run_dir / "best.pt", device)
+        best_metrics = {s: evaluate(best_model, d, chunk) for s, d in sets.items()}
+    result = {"status": "complete", "name": cfg["name"], "seed": seed, "n_params": count_params(model), "steps": step,
+              "seconds": round(elapsed + time.perf_counter() - t0, 3), "ln2": LN2, "source_sha256": code_hash,
+              "eval_protocol": tcfg["eval_protocol"],
+              "eval_episodes": n_eval, "task": cfg.get("task", {}), "graph_sha256": graph_artifact["sha256"] if graph_artifact else None,
+              "final_gain": float(model.gain.detach()) if hasattr(model, "gain") else None, "final": last_eval,
+              "best": best_metrics, "best_val_exact": best_val, "best_step": best_step}
+    if ck and "lineage" in ck:
+        result["lineage"] = ck["lineage"]
+    if gate:
+        result['validation_gate'] = gate.result(step)
+    write_json(run_dir / "results.json", result)
+    progress("complete", step)
+    return result
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", required=True)
-    ap.add_argument("--set", nargs="*", default=[], metavar="KLUCZ=WARTOŚĆ", help="nadpisania, np. seed=1 model.hidden=64")
+    group = ap.add_mutually_exclusive_group(required=True)
+    group.add_argument("--config")
+    group.add_argument("--resume", help="katalog przebiegu z last.pt")
+    ap.add_argument("--set", nargs="*", default=[])
     args = ap.parse_args()
-    run(load_config(args.config, args.set))
+    if args.resume:
+        if args.set:
+            ap.error("Wznowienie nie pozwala zmieniać konfiguracji")
+        directory = Path(args.resume).resolve()
+        # Porównanie konfiguracji zachowuje oryginalny zapis ścieżki, gdy uruchamiamy z tego samego cwd.
+        original = load_config(directory / "config.yaml")
+        if (Path(original.get("out_dir", "runs")) / original["name"] / f"seed{original.get('seed', 0)}").resolve() != directory:
+            ap.error("Do wznowienia zachowaj oryginalny katalog out_dir; przenoszenie obsługuje ewaluacja")
+        run(original, resume=True)
+    else:
+        run(load_config(args.config, args.set))
 
 
 if __name__ == "__main__":
