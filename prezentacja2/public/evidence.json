@@ -1,0 +1,166 @@
+{
+  "date": "2026-11-21",
+  "sources": {
+    "pilot": {
+      "path": "runs/connectome_pilot_v2/rate_full_malecns_pilot/seed0/results.json",
+      "sha256": "79b7800b9582269a2cf476f925948454ddef19903dc14f2934dac1e39e86ae05"
+    },
+    "history": {
+      "path": "runs/connectome_followup_v1/fit/history.json",
+      "sha256": "22a50047ee9617ddd92f48320d3864361ed3af148efc106b202b9ae57f8066d9"
+    },
+    "fit": {
+      "path": "runs/connectome_followup_v1/fit/results.json",
+      "sha256": "b5910311359cf1f07570e250340bdca2948f6a70151d1771bc3c63cefe58791c"
+    },
+    "benchmark": {
+      "path": "runs/connectome_followup_v1/benchmark.json",
+      "sha256": "a21cadc0831672d7fda0a62404d6e51ff196cbf4b6c09a3f2ab7afc133188fb8"
+    },
+    "validation": {
+      "path": "runs/connectome_pilot_v2/rate_full_malecns_pilot/seed0/metrics.csv",
+      "sha256": "60507539be38ed5a09217376aeb13e15d063f6034b89df4775d087dae4287eec"
+    }
+  },
+  "pilot": {
+    "loss": 0.6926231556896989,
+    "exact": 0.016655196145905025,
+    "bit_acc": [
+      0.5186510682106018,
+      0.5225051641464233,
+      0.545354425907135,
+      0.5573296546936035,
+      0.529525101184845,
+      0.46414312720298767
+    ],
+    "n_steps": 7265
+  },
+  "fit": {
+    "step": 575,
+    "final": {
+      "loss": 0.04797181487083435,
+      "exact": 1.0,
+      "bit_acc": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "n_steps": 32
+    },
+    "checks": [
+      {
+        "step": 525,
+        "fixed": {
+          "loss": 0.06880270689725876,
+          "exact": 0.96875,
+          "bit_acc": [
+            1.0,
+            0.96875,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "n_steps": 32
+        },
+        "train_loss_before_update": 0.06939668953418732,
+        "grad_norm": 0.0419495552778244
+      },
+      {
+        "step": 550,
+        "fixed": {
+          "loss": 0.05585369095206261,
+          "exact": 1.0,
+          "bit_acc": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "n_steps": 32
+        },
+        "train_loss_before_update": 0.056318577378988266,
+        "grad_norm": 0.032650403678417206
+      },
+      {
+        "step": 575,
+        "fixed": {
+          "loss": 0.04797181487083435,
+          "exact": 1.0,
+          "bit_acc": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "n_steps": 32
+        },
+        "train_loss_before_update": 0.04721931740641594,
+        "grad_norm": 0.19888494908809662
+      }
+    ],
+    "probe": {
+      "loss": 1.6914037466049194,
+      "exact": 0.03125,
+      "bit_acc": [
+        0.65625,
+        0.453125,
+        0.578125,
+        0.515625,
+        0.515625,
+        0.578125
+      ],
+      "mean_abs_logit_change_by_bit": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "benchmark": {
+    "rows": [
+      {
+        "chunk": 32,
+        "step_seconds_samples": [
+          12.228337541004294,
+          12.590058034998947,
+          12.816520075997687
+        ],
+        "step_seconds_median": 12.590058034998947,
+        "memory_bytes": {
+          "allocated": 1234901504,
+          "reserved": 1298137088,
+          "total": 6053232640
+        },
+        "max_abs_gradient_difference_from_32": 0.0
+      },
+      {
+        "chunk": 128,
+        "step_seconds_samples": [
+          81.27346874400246,
+          81.27772324599937,
+          81.27833152799576
+        ],
+        "step_seconds_median": 81.27772324599937,
+        "memory_bytes": {
+          "allocated": 3047558656,
+          "reserved": 3059744768,
+          "total": 6053232640
+        },
+        "max_abs_gradient_difference_from_32": 9.313225746154785e-10
+      }
+    ],
+    "speedup_32_over_128": 6.455706798178088,
+    "instructions_per_update": 1024
+  }
+}
