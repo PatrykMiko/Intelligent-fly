@@ -1,3 +1,15 @@
+# Historyczne wyniki ostatniego kroku
+
+> **Dokument historyczny.** Wyniki i instrukcje poniżej dotyczą opisanej, zakończonej serii.
+> Stan na 21 listopada 2026: pełny connectome przeszedł diagnostykę zapamiętania;
+> plan po prezentacji zaczyna się od przygotowania długiego treningu. [Wyniki](wyniki_connectome.md) · [Dalszy plan](dalszy_plan.md).
+
+Tabela historyczna pozostaje niezmieniona; nie jest raportem końcowych potwierdzeń.
+
+Zachowana tabela z wcześniejszych eksperymentów. To metryki `results.json["final"]`, **nie ocena `best.pt`**.
+Wynik Rate wybranego po walidacji znajduje się w [E30](eksperymenty.md); nowy protokół opisują [decyzje](decyzje.md).
+Ta tabela nie jest ponowną oceną historycznych checkpointów. Nowsze lokalne przebiegi i raporty znajdują się w `runs/`; ich status opisuje aktualna instrukcja powyżej.
+
 | model | ziarna | parametry | kroki | val | test_pairs | test_x | test_states |
 |---|---|---|---|---|---|---|---|
 | elman | 5 | 24,406 | 8000 | 0.991 ± 0.007 | 0.998 ± 0.002 | 0.028 ± 0.005 | 0.998 ± 0.002 |

@@ -7,10 +7,9 @@ W trybie legs_mode=teacher model dostaje prawdziwe położenie nóg z pola legs_
 import argparse
 import json
 
-import numpy as np
 import torch
 
-from models import build_model_from_cfg
+from train.checkpoints import load_model
 from task.generator import write_episode_json
 
 
@@ -22,13 +21,15 @@ def main():
     ap.add_argument("--ckpt", default="best.pt")
     a = ap.parse_args()
 
-    ck = torch.load(f"{a.run}/{a.ckpt}", map_location="cpu")
+    model, ck = load_model(f"{a.run}/{a.ckpt}")
     cfg = ck["cfg"]
-    model = build_model_from_cfg(cfg)
-    model.load_state_dict(ck["model"])
     model.eval()
 
-    ep = json.load(open(a.episode, encoding="utf-8"))
+    with open(a.episode, encoding="utf-8") as f:
+        ep = json.load(f)
+    encoding = ep.get("meta", {}).get("task_config", {}).get("screen_encoding")
+    if encoding and encoding != cfg.get("task", {}).get("screen_encoding", "onehot_signed"):
+        raise ValueError("Kodowanie epizodu jest inne niż kodowanie modelu")
     steps = ep["steps"]
     screens = torch.tensor([s["screen"] for s in steps], dtype=torch.float32)[None]
     legs = torch.tensor([s["legs_before"] for s in steps], dtype=torch.float32)[None]

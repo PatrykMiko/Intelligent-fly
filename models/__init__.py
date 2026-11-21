@@ -1,9 +1,7 @@
 """Fabryka modeli. Wspólny interfejs: model(screens, legs) -> logity (B, T, 6)."""
 from __future__ import annotations
 
-import numpy as np
-
-from graphs import CONTROLS, GraphSpec, apply_control, make_random_layered
+from graphs import GraphSpec, apply_control, make_random_layered
 
 from .baselines import LinearModel, MLPModel, RecurrentModel, TinyTransformer
 from .rate import RateModel
@@ -16,15 +14,18 @@ def count_params(model) -> int:
 
 
 def build_graph(gcfg: dict) -> GraphSpec:
-    """Graf z configu: kind = random_layered (na razie jedyny; connectome dojdzie w kroku 7) + control."""
+    """Graf z configu: random_layered lub npz (GraphSpec), z opcjonalną kontrolą."""
     gcfg = dict(gcfg or {})
     kind = gcfg.pop("kind", "random_layered")
     control = gcfg.pop("control", "none")
     control_seed = gcfg.pop("control_seed", 0)
-    if kind != "random_layered":
-        raise NotImplementedError("wczytywanie connectome dojdzie w kroku 7 (graphs/connectome.py)")
-    g = make_random_layered(**gcfg)
-    return apply_control(g, control, seed=control_seed)
+    if kind == "npz":
+        g = GraphSpec.load(**gcfg)
+    elif kind == "random_layered":
+        g = make_random_layered(**gcfg)
+    else:
+        raise NotImplementedError("Nieznany rodzaj grafu; connectome przygotuj przez scripts.prepare_connectome i użyj kind=npz")
+    return apply_control(g, control, seed=control_seed).validate()
 
 
 def build_model(name: str, hidden: int = 128, graph: GraphSpec | None = None, **kw):
@@ -43,11 +44,13 @@ def build_model(name: str, hidden: int = 128, graph: GraphSpec | None = None, **
     raise ValueError(f"model musi być z {MODEL_NAMES}")
 
 
-def build_model_from_cfg(cfg: dict):
+def build_model_from_cfg(cfg: dict, graph: GraphSpec | None = None):
     m = dict(cfg["model"])
     name = m.pop("name")
     graph_cfg = m.pop("graph", None)
-    graph = build_graph(graph_cfg) if name == "rate" else None
+    graph = (graph if graph is not None else build_graph(graph_cfg)) if name == "rate" else None
+    if name == "rate" and m.get("reset_each_step", False) and cfg.get("task", {}).get("legs_mode") == "init_only":
+        raise ValueError("reset_each_step usuwa pamięć wymaganą przez init_only")
     return build_model(name, graph=graph, **m)
 
 

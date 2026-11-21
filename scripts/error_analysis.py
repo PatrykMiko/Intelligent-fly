@@ -112,26 +112,26 @@ def to_markdown(tab: dict, detail_bits=(5,)) -> str:
 
 def main():
     import torch
-    from models import build_model_from_cfg
+    from train.checkpoints import load_model
     from task import Splits, TaskConfig, make_batch
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", required=True, help="katalog przebiegu, np. runs/gru/seed0")
     ap.add_argument("--split", default="test_pairs")
     ap.add_argument("--episodes", type=int, default=2048)
-    ap.add_argument("--ckpt", default="last.pt")
+    ap.add_argument("--ckpt", default="best.pt")
     ap.add_argument("--md", default=None)
     ap.add_argument("--detail-bits", nargs="+", type=int, default=[5], help="bity, dla których wypisać rozbicie wg (op, s, x, c)")
     a = ap.parse_args()
-    ck = torch.load(f"{a.run}/{a.ckpt}", map_location="cpu")
+    model, ck = load_model(f"{a.run}/{a.ckpt}")
     cfg = ck["cfg"]
-    model = build_model_from_cfg(cfg)
-    model.load_state_dict(ck["model"])
     model.eval()
     tcfg = TaskConfig(**cfg.get("task", {}))
     b = make_batch(Splits(tcfg), a.split, a.episodes, tcfg, np.random.default_rng(777))
     with torch.no_grad():
-        logits = model(torch.as_tensor(b["screens"]), torch.as_tensor(b["legs_in"]))
+        logits = torch.cat([model(torch.as_tensor(b["screens"][i:i + 64]),
+                                  torch.as_tensor(b["legs_in"][i:i + 64]))
+                            for i in range(0, a.episodes, 64)])
     pred = (logits > 0).int().numpy()
     tab = error_table(pred, b["targets"].astype(int), b["carries"], b["op"], b["measure"], b["state_prev"], b["x"])
     md = f"### {a.run} ({a.ckpt}), podział {a.split}, {a.episodes} epizodów\n\n" + to_markdown(tab, tuple(a.detail_bits))

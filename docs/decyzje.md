@@ -1,5 +1,158 @@
 # Decyzje projektowe (model / zadanie)
 
+## D40 Zamknięcie krótkiej diagnostyki i przygotowanie długiego treningu — 21 listopada 2026
+
+Kontynuacja zakończyła się po 575 krokach: trzy kolejne oceny 31/32, 32/32, 32/32 spełniły próg.
+BCE 0,047972. Zdolność dopasowania małego zbioru potwierdzona; nie jest to wynik generalizacji.
+Pełny batch 1024 instrukcji: porcja 32 = 12,59 s, porcja 128 = 81,28 s, przyspieszenie 6,46×;
+kontrola gradientów przeszła (maks. różnica 9,31×10⁻¹⁰).
+
+Zamykamy obowiązkowe krótkie próby. Plan obejmuje prace po prezentacji, bez zadania jej przygotowania.
+Pierwszy długi etap:
+5000 dodatkowych aktualizacji od oryginalnego pilotażu po kroku 200 (koniec 5200), normalne batche train,
+porcja 32, wagi/AdamW/RNG odziedziczone, stały LR 0,003. Szacunek 20–24 h z ocenami i zapasem.
+Gałęzie dopasowane do 32 przykładów nie są źródłem wag głównego treningu. Dedykowana komenda długiej gałęzi
+pozostaje do przygotowania; nie udajemy, że stary protokół pozwala wznowić z dowolnie zmienionymi ustawieniami.
+[Parametry i kolejność](dalszy_plan.md) · [wyniki](wyniki_connectome.md).
+
+Aktualizacja repozytorium obejmuje dokumentację i odtwarzalne cache. Zachowujemy dane, checkpointy,
+manifesty, wyniki nieudanych prób, diagnostykę techniczną i kod odtwarzający historyczne serie.
+
+
+## D39 Ograniczona kontynuacja diagnostyki i pomiar pełnego batcha — 21 listopada 2026
+
+Po 300 krokach stały zbiór 32 przykładów osiągnął exact 50%, BCE 0,30271; strata nadal malała.
+Oba wejścia mają wpływ i otrzymują gradient. Próg utrzymanej poprawności ≥95% nie został zaliczony.
+Użytkownik zatwierdził jedną kontynuację od kroku 300 do **1000 łącznie** przy identycznych ustawieniach
+i przykładach, z odziedziczonym stanem AdamW. Nowy katalog, jawne pochodzenie, stare wyniki niezmienione.
+Zachowujemy stop po trzech kolejnych ocenach ≥95%, ocenę co 25 i zapis co 5. Nie wydłużamy automatycznie.
+
+Przed kontynuacją mierzymy pełny batch 1024 instrukcji, porcje 32 i 128: identyczny początek z pilotażu,
+identyczne batche train, porównanie gradientów, jedna rozgrzewka i trzy mierzone aktualizacje na wariant.
+Pomiar używa oddzielnego modelu; nie zmienia źródła kontynuacji ani pilotażu. Brak testów końcowych.
+[Instrukcja](kontynuacja_diagnostyki_connectome.md). Po analizie checkpoint prezentacyjny, następnie długi
+trening całego grafu, jeśli wyniki uzasadnią konfigurację. Gałęzi zapamiętującej nie używamy do jego inicjalizacji.
+
+## D38 Diagnostyka przed checkpointem, potem długi trening — 21 listopada 2026
+
+Pilotaż v2 ukończony: 200 kroków, końcowa walidacja exact 1,6655%, BCE 0,692623.
+Potwierdza wykonalność, nie skuteczne nauczenie zadania. Użytkownik przeniósł diagnostykę wejść,
+gradientów i dopasowania małego stałego zbioru **przed checkpoint prezentacyjny**.
+Następny planowany etap po prezentacji to dłuższy trening pełnego connectomu, z ustawieniami
+i budżetem uzasadnionymi wynikiem diagnostyki. Nie gwarantujemy gotowości bez jej wyników.
+
+Osobna gałąź od `last.pt` pilotażu: cały graf, 32 stałe przykłady train (4 stany × 8 instrukcji),
+do 300 aktualizacji, odziedziczony stan AdamW/LR/decay, zapis co 5, ocena co 25, wcześniejszy stop
+po trzech ocenach ≥95%. Osobne 64 przykłady train do pomiaru wejść i gradientów przed/po.
+Bez testów końcowych, bez automatycznego długiego treningu; dopasowana gałąź nie będzie startem
+głównego treningu. [Protokół, ograniczenia i komenda](diagnostyka_connectome.md).
+D38 doprecyzowuje D37: diagnostyka jest przed prezentacją, długi trening pozostaje po niej.
+
+## D37 Checkpoint przed dłuższym treningiem — 21 listopada 2026
+
+Po omówieniu kosztu użytkownik przeniósł checkpoint prezentacyjny przed dłuższy trening.
+Zakres: ukończenie obecnego pilotażu, analiza wyniku i przygotowanie prezentacji wykonanych prac.
+Pokazujemy punkt odniesienia z grafu losowego, import pełnego connectome, sprawdzenie wykonania i gradientów,
+przebieg pilotażu, walidację, koszt i ograniczenia. Nie zakładamy wysokiej jakości po krótkim pilotażu.
+Dłuższy trening oraz dalsze porównania i ulepszenia pozostają po checkpoincie.
+D37 zastępuje wcześniejszy zakres prezentacji zapisany w D36; nie zmienia konfiguracji obecnego pilotażu.
+
+## D36 Pilotaż v2 i zakres checkpointu prezentacyjnego — 21 listopada 2026
+
+Pierwsza próba GPU ukończyła pomiar, ale właściwy trening utknął bez zapisanego kroku >0.
+Po zamknięciu terminala proces zniknął i zwolnił GPU. Konkretna przyczyna blokady biblioteki pozostaje niepotwierdzona.
+Nowy pilotaż w `runs/connectome_pilot_v2/`: fixed CSR i jawny gradient przez stałą transpozycję,
+osobne procesy dla pomiaru i uczenia, nadzorca 900 s bez postępu, checkpoint co 5 kroków, walidacja co 25,
+log po każdej aktualizacji. Maksymalny domyślny budżet 200 kroków; pomiar kosztu wykonywany od nowa.
+Stary katalog pozostaje archiwum; nie obchodzimy kontroli hasha przy wznowieniu.
+[Instrukcja i ograniczenia](trening_connectome.md).
+
+Pierwotny zakres prezentacji (zastąpiony później przez D37): pilotaż, niezbędne naprawy, dłuższy trening pełnego connectome i ocena wyniku.
+Powtórzenia ziaren, dopasowane grafy kontrolne, zakresy uczenia i ulepszanie rollout nastąpią po tym checkpoincie.
+Nie przedstawiamy jednego długiego treningu jako dowodu przewagi struktury lub powtarzalności.
+
+## D35 Import pełnego MaleCNS i pojedynczy pilotaż — 21 listopada 2026
+
+Wdrożono `scripts.prepare_connectome` i `experiments.connectome_pilot`. Źródło: oficjalny eksport MaleCNS v1.0,
+przypięte SHA-256 trzech plików. Zakres: wszystkie 166 700 sklasyfikowanych neuronów, w tym 217 izolowanych,
+25 582 938 połączeń między nimi; brak wyboru regionu i dodatkowego progu synaps.
+Wykonano import i audyt osiągalności. [Instrukcja i pełne rozliczenie wykluczeń](trening_connectome.md).
+
+Role pochodzą z adnotacji: wzrok `ol_sensory/visual`, czucie proprioceptywne VNC z ProLN/MesoLN/MetaLN,
+odczyt `vnc_motor` fl/ml/hl × somaSide L/R. Kolejność bitów: fl_L, fl_R, ml_L, ml_R, hl_L, hl_R.
+Wejścia i odczyt są sztucznym interfejsem arytmetycznym, nie symulacją mięśni.
+Znaki są uproszczeniem: acetylocholina +1, GABA/glutaminian/histamina −1, niejasne/modulujące/brakujące NT roboczo +1.
+Dotyczy to 3718 neuronów i 1 023 803 krawędzi; wymaga późniejszej kontroli wrażliwości, nie ukrytego usuwania krawędzi.
+
+Pilotaż: seed 0, do 1000 kroków, stały LR 0,003, batch efektywny 64, walidacja co 100 kroków.
+Gain wybieramy z 1/2/4/8 na podstawie sygnału i nasycenia na danych treningowych; porcje 1/8/32/128 na podstawie pamięci.
+Po pomiarze kosztu liczba kroków jest zamykana jako wielokrotność 100 w szacowanym budżecie 12 h; poniżej 100 stop do analizy.
+Pomiary nie wybierają po jakości testowej. Pilotaż startuje od nowa, posiada checkpointy i blokadę równoczesnego uruchomienia.
+Status `pilot_complete` nie oznacza gotowości pełnej serii. GPU pozostaje do uruchomienia na laptopie użytkownika.
+
+## D34 Zamknięty punkt odniesienia i start pełnego connectome — 20 listopada 2026
+
+`final_confirmation` zakończona: **`random_baseline_ready`, 15/15 treningów, 3/3 ocen grup**.
+Wszystkie zadeklarowane warunki jakości i stabilności spełnione. Zapisane źródła i wyniki pozostają archiwum.
+Nie planujemy kolejnego strojenia małego grafu losowego; następny etap to import pełnego connectome, pomiar
+pamięci i czasu, kalibracja dynamiki i jeden krótki pilotaż. Fragment jest opcją przy konkretnym ograniczeniu.
+
+Punkt startowy: Rate `binary`, `teacher`, reset co instrukcję, 16 instrukcji, `tanh`, AdamW,
+LR 0,003, decay 0,05, clip 1,0. Gain 8 i 8 kroków wewnętrznych wymagają sprawdzenia na nowym grafie.
+Zachowujemy efektywny batch 64 epizodów, jeśli koszt pozwala; porcjowanie dobieramy od pojedynczej instrukcji.
+Pełna tabela, reguła późniejszej redukcji LR i roboczy pilotaż 1000 kroków: [plan startu](plan_connectome.md#parametry-startowe-i-budżet-pilotażu).
+To ustawienia startowe, nie najlepsze udowodnione parametry connectome. Importer wdrożono następnego dnia (D35).
+
+Kumulowanie błędów oceniamy osobno. Najpierw zapisujemy wynik connectome przy dotychczasowym uczeniu,
+potem ewentualnie testujemy zmiany próbkowania lub treningu sekwencyjnego. Nie zakładamy automatycznej samokorekty
+bez informacji o poprawnej historii. Przygotowanie modelu nie dowodzi przewagi biologicznej topologii;
+potrzebne będą kontrolne grafy dopasowane do connectome. D34 aktualizuje D33 w zakresie statusu i następnego kroku.
+
+## D33 Plan przejścia na pełny connectome — 19 listopada 2026 (historia)
+
+Użytkownik uruchomił `experiments.adaptive_lr`; czekamy na końcowy raport. Nie zakładamy zaliczenia pilotażu ani potwierdzeń.
+Do zakończenia serii nie zmieniamy kodu, konfiguracji, manifestów ani wyników i nie uruchamiamy drugiej kopii.
+Aktualizacja dokumentacji nie zmienia hasha kodu używanego do wznawiania.
+
+Po `random_baseline_ready` zamykamy obecny etap przygotowania na małym grafie losowym i rozpoczynamy import oraz
+test wykonalności **pełnego connectome**, następnie krótki trening na pełnym grafie. **Pomijamy obowiązkowy etap fragmentu.**
+Fragment stosujemy dopiero przy ograniczeniach obliczeniowych lub uzasadnionej diagnostyce. Ustawienia z grafu losowego
+są punktem startowym; gain, liczbę aktualizacji wewnętrznych i porcjowanie sprawdzimy na rzeczywistym grafie.
+`needs_review` oznacza analizę przyczyny przed przejściem dalej, bez samoczynnego wydłużania budżetu.
+
+W publikacji rozdzielamy mały graf losowy jako etap opracowania metody i dopasowane grafy kontrolne jako badanie wpływu
+anatomii. Pełna seria porównawcza nie jest jeszcze uruchomiona, a jej budżet zależy od pomiaru kosztu pełnego grafu.
+Szczegóły: [aktywna seria](kontrola_slabych_ziaren.md), [plan connectome](plan_connectome.md),
+[plan publikacyjny](literatura_pprai.md). D33 zastępuje sprzeczne zalecenia dotyczące kolejności etapów w starszych wpisach.
+
+## Obowiązujące zasady pomiaru i modelu
+
+- Rate działa na pełnym zadeklarowanym MaleCNS; pilotaż i diagnostyka zakończone. Plan po prezentacji zaczyna się od przygotowania długiego treningu. [Dalszy plan](dalszy_plan.md).
+- Główne zadanie Rate: `binary`, `teacher` z `reset_each_step=true`, potwierdzone konfiguracje zamknięte w serii `final_confirmation`. `adaptive_lr` jest starszym, niezaliczonym pilotażem. `rate_best` pozostaje historycznym punktem odniesienia; `init_only` wymaga osobnego rozwiązania pamięci.
+- Nowe porównania: `best.pt` wybrany po `val.exact` dla wszystkich modeli, jednakowy protokół ewaluacji i wszystkie ziarna.
+  Szczyt testu i wynik po usunięciu słabych ziaren nie są wynikiem głównym. Zastępuje to zalecenia D15 i D22;
+  historyczne tabele ostatniego kroku zachowujemy z ich oryginalnym opisem.
+- `gain` po treningu wzrósł z 8 do około 13–14,6 (E30), mimo decay. Ablacje E29 sugerują wkład decay na gain,
+  ale nie rozstrzygają mechanizmu; wcześniejsze zapisy o niezmierzonej wartości są historyczne.
+- Budżety parametrów zweryfikowano lokalnie: Rate 24 391, MLP/Elman 24 406, GRU 24 126, LSTM 24 706, Transformer 26 610.
+- `binary` służy do oceny nowych X. Nie jest samo w sobie rozwiązaniem problemów Rate (E22).
+- Każdy wariant dostaje osobną `name`; niepusty katalog przebiegu jest chroniony przed nadpisaniem.
+
+## D32 Historyczny protokół przygotowania do connectome
+
+Nowe treningi używają `independent_v2`, walidacji w pętli i odroczonych testów. Historyczne checkpointy zachowują `legacy_v1`.
+Metryki best i last są rozdzielone. Zapisujemy graf, hash, środowisko, telemetrię i stan potrzebny do wznowienia.
+Pełna tabela trójek (`uniform_triples_v1`) i rollout są dodatkowymi, osobno nazwanymi pomiarami.
+
+Seria `experiments.preconnectome`: 3 warianty stabilizacji × 5 ziaren, wybór na walidacji, potem po 5 ziaren dla
+binary, drugiego grafu, drugiego podziału i GRU. Progi roboczej bramki: mean val ≥ 0,75, min ≥ 0,50, sd ≤ 0,15;
+sprawdzane dla wariantu wybranego i potwierdzeń grafu/podziału. Nie są deklaracją uzyskanej jakości.
+Pełne polecenia i statusy raportu: [uruchomienie GPU](uruchomienie_gpu.md).
+
+## Historia decyzji
+
+Poniższe D1–D31 zachowują tok ustaleń i korekt; w razie sprzeczności obowiązuje podsumowanie powyżej.
+
 Każda decyzja ma ID, powód i sposób zmiany. Rzeczy oznaczone **[OTWARTE]** warto uzgodnić z prowadzącym lub
 z kolegą odpowiedzialnym za wizualizację, zanim ruszą długie eksperymenty.
 

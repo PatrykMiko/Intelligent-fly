@@ -113,6 +113,14 @@ class TaskConfig:
     split_seed: int = 0
 
     def __post_init__(self):
+        if self.seq_len < 1 or self.split_seed < 0:
+            raise ValueError("seq_len musi być dodatnie, split_seed nieujemne")
+        if not np.isfinite(self.screen_noise) or self.screen_noise < 0:
+            raise ValueError("screen_noise musi być skończone i nieujemne")
+        if not (0 <= self.held_x < MOD and 0 <= self.held_states < MOD):
+            raise ValueError("held_x i held_states muszą należeć do 0..63")
+        if not (0 <= self.val_frac < 1 and 0 <= self.test_frac < 1 and self.val_frac + self.test_frac < 1):
+            raise ValueError("Frakcje podziałów muszą być nieujemne i sumować się do mniej niż 1")
         if self.screen_encoding not in SCREEN_ENCODINGS:
             raise ValueError(f"screen_encoding musi być z {SCREEN_ENCODINGS}")
         if self.legs_mode not in LEGS_MODES:

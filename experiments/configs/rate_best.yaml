@@ -1,6 +1,6 @@
 # Najlepszy dotąd wariant Rate na małym grafie (docs/eksperymenty.md E21, E25): stan zerowany przed każdą instrukcją,
 # AdamW z weight decay 0.05 na WSZYSTKIE parametry (z wykluczeniem gain/bias/alpha_logit/b_out wynik jest gorszy, E25).
-# Mechanizm poprawy nie jest wyjaśniony - opisywać jako "Rate z weight decay 0.05 (decay na wszystkie parametry)".
+# E29-E30: ablacje sugerują istotny wkład decay na gain; gain mimo to rośnie z 8 do około 13-14.6.
 name: rate_best
 seed: 0
 device: auto

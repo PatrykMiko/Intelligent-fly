@@ -1,0 +1,32 @@
+{
+  "scope": "five-update technical continuation check, not completed followup",
+  "source_sha256": "ac8e127f80d919e97dab6518b9c6a2391572ddde4b8d4c74fc369ec95e6ebb59",
+  "continuation": {
+    "directory": "/home/patryk-mikos/PycharmProjects/Intelligent-fly/runs/connectome_diagnostics_v1",
+    "step": 300,
+    "source_sha256": "1547ed9d3915bbd3d2ac0e42d8c5994ca9c362ca970e9cbbfbb6b97c550a0cd7",
+    "files": {
+      "last.pt": "319dd6a1382b69f7fdc617f747eed8b5d39293c68df488e877152a43230e7332",
+      "suite.json": "ecc0fe2199361036479816b1a403166e444433465f2965171f503865cbb6adbb",
+      "results.json": "0d4a2ffef2572c17fb50e9ccf62861c29d62a6e4f41d36891253bd80c5bcfd35"
+    }
+  },
+  "tests": {
+    "full_cpu_passed": 142,
+    "cuda_skipped_in_sandbox": 6,
+    "gpu_targeted_passed": 18
+  },
+  "full_graph_smoke": {
+    "start_step": 300,
+    "end_step": 305,
+    "additional_step_seconds": [
+      0.48907672699715476,
+      0.37517438400391256,
+      0.3766437849990325,
+      0.37692336100008106,
+      0.37719881100201746
+    ],
+    "median_seconds": 0.37692336100008106,
+    "checkpoint_path": "runs/connectome_followup_smoke/fit/last.pt"
+  }
+}
