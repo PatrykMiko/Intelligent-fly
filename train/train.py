@@ -6,6 +6,10 @@ Użycie (z katalogu głównego repo):
     # opcjonalnie: --set train.lr_schedule=cosine   (spadek lr do 0 pod koniec treningu)
     #              --set train.weight_decay=0.05    (AdamW; domyślnie 0 = zwykły Adam)
     #              --set "train.wd_exclude=[gain,bias,alpha_logit,b_out]"   (te parametry bez decay)
+    #              --set "train.early_stopping={patience: 20, min_delta: 0.001, monitor: val_loss}"
+    #                  early stopping: stop, gdy `monitor` (val_loss | val_exact) nie poprawi się o min_delta przez
+    #                  `patience` ewaluacji z rzędu; wtedy best.pt = najlepszy punkt wg `monitor`, a results.json
+    #                  ma "at_best" (metryki wszystkich podziałów w tym punkcie). Bez early_stopping: jak dotąd.
 
 Wyniki w  runs/<name>/seed<seed>/ :
     config.yaml   pełny (po nadpisaniach) config tego przebiegu
@@ -142,7 +146,19 @@ def run(cfg: dict) -> dict:
 
     csv_path = run_dir / "metrics.csv"
     fields = ["step", "split", "loss", "exact"] + [f"bit{i}" for i in range(6)] + ["n_steps"]
-    best_val, t0, last_eval = -1.0, time.time(), {}
+    es = tcfg.get("early_stopping") or None                       # None = bez early stoppingu
+    es_patience = int(es.get("patience", 20)) if es else 0
+    es_delta = float(es.get("min_delta", 0.0)) if es else 0.0
+    monitor = (es or {}).get("monitor", "val_exact")              # val_exact = dotychczasowe kryterium best.pt
+    if monitor not in ("val_loss", "val_exact"):
+        raise ValueError(f"early_stopping.monitor musi być val_loss albo val_exact, jest: {monitor!r}")
+
+    def score(v: dict) -> float:                                  # większe = lepsze
+        return -v["loss"] if monitor == "val_loss" else v["exact"]
+
+    best_val, best_score, best_step, best_eval = -1.0, float("-inf"), 0, {}
+    bad_evals, stopped_early, step_done = 0, False, 0
+    t0, last_eval = time.time(), {}
     with open(csv_path, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
         w.writeheader()
@@ -164,6 +180,7 @@ def run(cfg: dict) -> dict:
             opt.step()
             if sched is not None:
                 sched.step()
+            step_done = step
             if step % log_every == 0:
                 log_row(step, "train_batch", {"loss": loss.item()})
             if step % eval_every == 0 or step == steps:
@@ -175,13 +192,21 @@ def run(cfg: dict) -> dict:
                 print(f"  krok {step:6d} | train {loss.item():.4f} | val loss {v['loss']:.4f} exact {v['exact']:.3f} "
                       f"| test_pairs {last_eval['test_pairs']['exact']:.3f} test_x {last_eval['test_x']['exact']:.3f} "
                       f"test_states {last_eval['test_states']['exact']:.3f}" + gtxt)
-                if v["exact"] > best_val:
-                    best_val = v["exact"]
+                if score(v) > best_score + es_delta:
+                    best_score, best_val, best_step, best_eval, bad_evals = score(v), v["exact"], step, last_eval, 0
                     torch.save({"model": model.state_dict(), "cfg": cfg, "step": step}, run_dir / "best.pt")
-    torch.save({"model": model.state_dict(), "cfg": cfg, "step": steps}, run_dir / "last.pt")
-    results = {"name": cfg["name"], "seed": seed, "n_params": n_params, "steps": steps,
+                else:
+                    bad_evals += 1
+                if es and bad_evals >= es_patience:
+                    stopped_early = True
+                    print(f"  early stopping w kroku {step}: {monitor} bez poprawy od {bad_evals} ewaluacji; "
+                          f"najlepszy punkt: krok {best_step}")
+                    break
+    torch.save({"model": model.state_dict(), "cfg": cfg, "step": step_done}, run_dir / "last.pt")
+    results = {"name": cfg["name"], "seed": seed, "n_params": n_params, "steps": step_done, "steps_max": steps,
                "seconds": round(time.time() - t0, 1), "ln2": LN2,
-               "final_gain": (model.gain.item() if hasattr(model, "gain") else None), "final": last_eval, "best_val_exact": best_val}
+               "final_gain": (model.gain.item() if hasattr(model, "gain") else None), "final": last_eval, "best_val_exact": best_val,
+               "early_stopped": stopped_early, "monitor": monitor, "best_step": best_step, "at_best": best_eval}
     with open(run_dir / "results.json", "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
     return results
