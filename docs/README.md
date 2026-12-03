@@ -1,7 +1,7 @@
 # Spis dokumentacji
 
 Stan: **21 listopada 2026, po ukończeniu diagnostyki całego connectomu**.
-Plan po prezentacji: przygotowanie pierwszego długiego treningu → trening → analiza generalizacji.
+Plan po prezentacji: [długi trening od zera z early stoppingiem](dlugi_trening.md) → ocena i powtórzenia → kontrole anatomii i testy generalizacji.
 
 ## Bieżące ustalenia
 
@@ -10,7 +10,7 @@ Plan po prezentacji: przygotowanie pierwszego długiego treningu → trening →
 | [Dalszy plan działania](dalszy_plan.md) | Kolejność prac po prezentacji, parametry 5000 dodatkowych aktualizacji i decyzje po wynikach |
 | [Wyniki connectomu](wyniki_connectome.md) | Ukończony pilotaż, 32/32 przykładów, koszt pełnego batcha i ograniczenia |
 | [Plan badawczy connectomu](plan_connectome.md) | Generalizacja, grafy kontrolne, zakres uczenia, porównania i rollout |
-| [Decyzje projektowe](decyzje.md) | D40 jako najnowsze ustalenie, wcześniejsze decyzje z datami |
+| [Decyzje projektowe](decyzje.md) | D41 jako najnowsze ustalenie, wcześniejsze decyzje z datami |
 | [Dziennik eksperymentów](eksperymenty.md) | E32 na pełnym connectomie, E31 potwierdzenia i historia E0–E30 |
 | [Hipotezy](hipotezy.md) | Pytania RQ1–RQ7 i aktualizacje po wynikach; nie nowa prerejestracja |
 | [Literatura i PP-RAI](literatura_pprai.md) | Przegląd z 16 listopada i ograniczenia publikacyjne; bez ponownej weryfikacji CFP |

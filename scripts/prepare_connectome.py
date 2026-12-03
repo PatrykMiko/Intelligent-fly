@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-import fcntl
+import os
 import json
 from pathlib import Path
 import tempfile
@@ -29,11 +29,22 @@ PINNED = {
 def lock(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('a') as f:
-        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc: raise RuntimeError(f'Inny proces używa {path}') from exc
-        try: yield
-        finally: fcntl.flock(f, fcntl.LOCK_UN)
+    with path.open('a+b') as f:
+        if os.name == 'nt':
+            import msvcrt
+            f.seek(0)
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise RuntimeError(f'Inny proces używa {path}') from exc
+        else:
+            import fcntl
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError(f'Inny proces używa {path}') from exc
+        # Closing the descriptor releases the lock, including after process exit.
+        yield
 
 
 def read_json(path):

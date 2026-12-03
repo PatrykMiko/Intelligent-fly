@@ -1,5 +1,9 @@
 # Decyzje projektowe (model / zadanie)
 
+## D41 Długi trening na laptopie kolegi
+
+Pierwszy długi bieg na MaleCNS startuje od kroku 0 i ma limit 5000 aktualizacji. Decyzja zastępuje plan kontynuacji z D40. Wybrany checkpoint monitoruje stratę walidacyjną co 100 kroków, z minimalną poprawą 0,001 i cierpliwością 20 ocen. Po ocenie wyników ustalamy procedurę, sprawdzamy powtarzalność i przechodzimy do kontroli anatomii. [Instrukcja uruchomienia](dlugi_trening.md).
+
 ## D40 Zamknięcie krótkiej diagnostyki i przygotowanie długiego treningu — 21 listopada 2026
 
 Kontynuacja zakończyła się po 575 krokach: trzy kolejne oceny 31/32, 32/32, 32/32 spełniły próg.

@@ -13,11 +13,15 @@ from scripts.prepare_connectome import write_json
 
 def _stop_worker(process, grace=3.0):
     if process.poll() is not None:return
-    try:os.killpg(process.pid,signal.SIGTERM)
+    try:
+        if os.name == "nt": process.terminate()
+        else: os.killpg(process.pid,signal.SIGTERM)
     except ProcessLookupError:return
     try:process.wait(timeout=grace)
     except subprocess.TimeoutExpired:
-        try:os.killpg(process.pid,signal.SIGKILL)
+        try:
+            if os.name == "nt": process.kill()
+            else: os.killpg(process.pid,signal.SIGKILL)
         except ProcessLookupError:pass
         process.wait(timeout=grace)
 
@@ -34,11 +38,15 @@ def stop_worker(process, grace=3.0):
 def watch_worker(command,root,stage,timeout=900.0,poll_seconds=1.0):
     """Only real progress file changes reset the timer; not periodic heartbeats."""
     root=Path(root);root.mkdir(parents=True,exist_ok=True)
-    process=subprocess.Popen(command,start_new_session=True)
+    options = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+               else {"start_new_session": True})
+    process=subprocess.Popen(command, **options)
     old_handlers={}
     if threading.current_thread() is threading.main_thread():
         def terminate(signum,frame):raise SystemExit(128+signum)
-        for sig in (signal.SIGHUP,signal.SIGTERM):
+        signals = [signal.SIGTERM]
+        if hasattr(signal, "SIGHUP"): signals.append(signal.SIGHUP)
+        for sig in signals:
             old_handlers[sig]=signal.signal(sig,terminate)
     last=time.monotonic();seen={}
     try:

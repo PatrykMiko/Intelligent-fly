@@ -5,10 +5,9 @@ na ekranie 8×8, a stan liczby na sześciu bitach przypisanych do nóg. Główny
 na stałym grafie połączeń; uczymy wejścia, odczyt i dynamikę neuronów, nie indywidualne synapsy.
 To model obliczeniowy z interfejsem arytmetycznym, nie dowód zdolności liczenia przez rzeczywistą muchę.
 
-## Aktualny stan — 21 listopada 2026
+## Aktualny stan
 
-**Krótka diagnostyka całego connectomu została zaliczona. Plan po prezentacji zaczyna się od przygotowania
-pierwszego długiego treningu na różnorodnych danych.**
+**Krótka diagnostyka całego connectomu została zaliczona. Następny etap to pierwszy długi trening na różnorodnych danych.**
 
 | Etap | Wynik | Znaczenie |
 |---|---|---|
@@ -22,10 +21,7 @@ pierwszego długiego treningu na różnorodnych danych.**
 [Wyniki connectomu](docs/wyniki_connectome.md) zawierają źródła, ograniczenia i dokładne pomiary.
 [Spis dokumentacji](docs/README.md) rozdziela bieżące ustalenia od historii eksperymentów.
 
-Plan pierwszego dłuższego etapu: **5000 dodatkowych aktualizacji od oryginalnego pilotażu (200 → 5200),
-porcja 32, pełny batch 1024 instrukcji; około 20–24 h z ocenami i zapasem**.
-Dedykowana komenda tej gałęzi pozostaje do przygotowania; długi trening nie został uruchomiony.
-Nie inicjalizujemy go modelem dopasowanym do 32 przykładów i nie zmieniamy zamkniętych katalogów.
+**Długi trening od zera na całym MaleCNS** jest gotowy do uruchomienia. Limit wynosi 5000 aktualizacji, a early stopping monitoruje stratę walidacyjną. [Instrukcja na Ubuntu, Windows lub WSL2](docs/dlugi_trening.md).
 
 ## Środowisko i sprawdzenie instalacji
 
