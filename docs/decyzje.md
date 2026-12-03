@@ -2,7 +2,7 @@
 
 ## D41 Długi trening na laptopie kolegi
 
-Pierwszy długi bieg na MaleCNS startuje od kroku 0 i trwa do zadziałania early stoppingu, bez limitu aktualizacji. Decyzja zastępuje plan kontynuacji z D40. Wybrany checkpoint monitoruje stratę walidacyjną co 100 kroków, z minimalną poprawą 0,001 i cierpliwością 20 ocen. Po ocenie wyników ustalamy procedurę, sprawdzamy powtarzalność i przechodzimy do kontroli anatomii. [Instrukcja uruchomienia](dlugi_trening.md).
+Pierwszy długi bieg na MaleCNS startuje od kroku 0 i trwa do zadziałania early stoppingu, bez limitu aktualizacji. Decyzja zastępuje plan kontynuacji z D40. Wybrany checkpoint monitoruje stratę walidacyjną co 100 kroków, z minimalną poprawą 0,001 i cierpliwością 20 ocen. Po ocenie wyników ustalamy procedurę, sprawdzamy powtarzalność i przechodzimy do kontroli anatomii. [Instrukcja uruchomienia](../dlugi_trening.md).
 
 ## D40 Zamknięcie krótkiej diagnostyki i przygotowanie długiego treningu — 21 listopada 2026
 

@@ -1,7 +1,7 @@
 # Spis dokumentacji
 
 Stan: **21 listopada 2026, po ukończeniu diagnostyki całego connectomu**.
-Plan po prezentacji: [długi trening od zera z early stoppingiem](dlugi_trening.md) → ocena i powtórzenia → kontrole anatomii i testy generalizacji.
+Plan po prezentacji: [długi trening od zera z early stoppingiem](../dlugi_trening.md) → ocena i powtórzenia → kontrole anatomii i testy generalizacji.
 
 ## Bieżące ustalenia
 

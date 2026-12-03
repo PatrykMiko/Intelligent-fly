@@ -19,7 +19,7 @@ ani treningu fragmentu connectomu przed pierwszym dłuższym etapem.
 
 Start od świeżej inicjalizacji na laptopie kolegi. Pełny MaleCNS, seed 0, bez limitu aktualizacji, AdamW z LR 0,003, początkowy gain 8. Pełny batch ma 1024 instrukcje przy porcji 32. Walidacja obejmuje 512 epizodów co 100 kroków. Early stopping monitoruje stratę walidacyjną z patience 20 i min_delta 0,001. Checkpoint do wznowienia zapisujemy co 25 kroków.
 
-[Instrukcja dla Ubuntu, Windows i WSL2, uruchomienie i wyniki](dlugi_trening.md) · [Konfiguracja](../experiments/configs/connectome_long_es.yaml).
+[Instrukcja dla Ubuntu, Windows i WSL2, uruchomienie i wyniki](../dlugi_trening.md) · [Konfiguracja](../experiments/configs/connectome_long_es.yaml).
 
 ## 3. Czas i odczyt przebiegu
 
