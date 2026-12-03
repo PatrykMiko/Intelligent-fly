@@ -151,7 +151,8 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
     tcfg = cfg["train"]
     tcfg.setdefault("eval_protocol", "independent_v2")
     tcfg.setdefault("evaluate_tests", False)
-    steps, bs = int(tcfg["steps"]), int(tcfg.get("batch_size", 128))
+    steps = None if tcfg["steps"] is None else int(tcfg["steps"])
+    bs = int(tcfg.get("batch_size", 128))
     eval_every, log_every = int(tcfg.get("eval_every", 250)), int(tcfg.get("log_every", 50))
     n_eval, chunk = int(tcfg.get("eval_episodes", 512)), int(tcfg.get("eval_chunk", 64))
     microbatch = int(tcfg.get("microbatch_size", 0))
@@ -160,11 +161,13 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
     show_progress = bool(tcfg.get("progress", False))
     clip = float(tcfg.get("grad_clip", 1))
     schedule = tcfg.get("lr_schedule", "constant")
-    if min(steps, bs, eval_every, log_every, n_eval, chunk, diag_size, checkpoint_every) < 1 or microbatch < 0 or clip < 0:
+    if (steps is not None and steps < 1) or min(bs, eval_every, log_every, n_eval, chunk, diag_size, checkpoint_every) < 1 or microbatch < 0 or clip < 0:
         raise ValueError("Niepoprawne rozmiary, interwały lub grad_clip")
     if schedule not in ("constant", "cosine", "validation_gate") or tcfg["eval_protocol"] not in PROTOCOLS:
         raise ValueError("Nieznany harmonogram lub protokół ewaluacji")
     es = tcfg.get("early_stopping") or None
+    if steps is None and (not es or schedule != "constant"):
+        raise ValueError("steps: null wymaga early stoppingu i stałego LR")
     monitor = (es or {}).get("monitor", "val_exact")
     es_patience = (es or {}).get("patience", 20)
     es_delta = float((es or {}).get("min_delta", 0.0))
@@ -261,7 +264,8 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
     fields = ["step", "split", "loss", "exact", "n_steps"] + [f"bit{i}" for i in range(6)]
     diag_fields = ["step", "grad_norm", "seconds"] + [f"lr/{g['group_name']}" for g in opt.param_groups] + list(diagnose(model, diag))
     step = start
-    print(f"[{cfg['name']} seed={seed}] {count_params(model):,} parametrów, {device}, krok {start}/{steps}", flush=True)
+    step_suffix = "" if steps is None else f"/{steps}"
+    print(f"[{cfg['name']} seed={seed}] {count_params(model):,} parametrów, {device}, krok {start}{step_suffix}", flush=True)
     with (run_dir / "metrics.csv").open("a" if resume else "w", newline="", encoding="utf-8") as mf, \
          (run_dir / "telemetry.csv").open("a" if resume else "w", newline="", encoding="utf-8") as tf:
         mw, tw = csv.DictWriter(mf, fields), csv.DictWriter(tf, diag_fields)
@@ -271,10 +275,10 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
             # Bezpieczny punkt startowy, także gdy awaria nastąpi przed pierwszą walidacją.
             atomic_save(checkpoint(0), run_dir / "last.pt")
         try:
-            for step in range(start + 1, steps + 1):
-                if (es and es_state['stopped']) or (gate and step > gate.state['end_step']):
-                    step -= 1
+            while steps is None or step < steps:
+                if es_state['stopped'] or (gate and step >= gate.state['end_step']):
                     break
+                step += 1
                 model.train()
                 step_started = time.perf_counter()
                 progress("generating_batch", step)
@@ -337,11 +341,11 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
                     atomic_save(checkpoint(step), run_dir / "last.pt")
                 progress("step_complete", step)
                 if show_progress:
-                    print(f"  postęp {step}/{steps}: loss={loss:.5f}, czas={time.perf_counter()-step_started:.2f} s", flush=True)
+                    print(f"  postęp {step}{step_suffix}: loss={loss:.5f}, czas={time.perf_counter()-step_started:.2f} s", flush=True)
                 if es and es_state["stopped"]:
                     print(f"  early stopping w kroku {step}: {monitor}; najlepszy punkt: {best_step}", flush=True)
                     break
-                if step == stop_after and step < steps:
+                if step == stop_after and (steps is None or step < steps):
                     return {"status": "interrupted", "step": step, "run_dir": str(run_dir)}
         except (FloatingPointError, RuntimeError) as exc:
             progress("failed", step)

@@ -65,7 +65,7 @@ def main():
     graph = Path(cfg["model"]["graph"]["path"])
     if not graph.is_file() or GraphSpec.load(graph).fingerprint() != GRAPH_HASH:
         parser.error(f"Brak lub niezgodna suma pełnego grafu {graph}")
-    print("MaleCNS v1.0: graf zgodny. Start 0, limit 5000, batch 1024, porcja 32.")
+    print("MaleCNS v1.0: graf zgodny. Start 0, bez limitu kroków, batch 1024, porcja 32.")
     if not torch.cuda.is_available():
         parser.error("PyTorch nie ma dostępu do CUDA. Sprawdź nvidia-smi w terminalu i instalację PyTorch.")
     gpu = torch.cuda.get_device_properties(0)

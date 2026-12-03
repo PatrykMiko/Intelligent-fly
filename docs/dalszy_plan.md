@@ -17,25 +17,25 @@ ani treningu fragmentu connectomu przed pierwszym dłuższym etapem.
 
 ## 2. Przygotowanie pierwszego długiego treningu
 
-Start od świeżej inicjalizacji na laptopie kolegi. Pełny MaleCNS, seed 0, do 5000 aktualizacji, AdamW z LR 0,003, początkowy gain 8. Pełny batch ma 1024 instrukcje przy porcji 32. Walidacja obejmuje 512 epizodów co 100 kroków. Early stopping monitoruje stratę walidacyjną z patience 20 i min_delta 0,001. Checkpoint do wznowienia zapisujemy co 25 kroków.
+Start od świeżej inicjalizacji na laptopie kolegi. Pełny MaleCNS, seed 0, bez limitu aktualizacji, AdamW z LR 0,003, początkowy gain 8. Pełny batch ma 1024 instrukcje przy porcji 32. Walidacja obejmuje 512 epizodów co 100 kroków. Early stopping monitoruje stratę walidacyjną z patience 20 i min_delta 0,001. Checkpoint do wznowienia zapisujemy co 25 kroków.
 
 [Instrukcja dla Ubuntu, Windows i WSL2, uruchomienie i wyniki](dlugi_trening.md) · [Konfiguracja](../experiments/configs/connectome_long_es.yaml).
 
 ## 3. Czas i odczyt przebiegu
 
-Na RTX 4050 Laptop szacowany czas do limitu to 20–24 h. Na laptopie kolegi policzymy czas z tempa aktualizacji i walidacji. Early stopping może skrócić bieg. Porównujemy stratę, exact, trafność bitów oraz najlepszy i ostatni zapis.
+Całkowity czas zależy od przebiegu walidacji. Na laptopie kolegi mierzymy czas między kolejnymi ocenami. Porównujemy stratę, exact, trafność bitów oraz najlepszy i ostatni zapis.
 
 ## 4. Decyzja po pierwszym długim etapie
 
 | Obserwacja | Następna czynność |
 |---|---|
-| Train i val poprawiają się, koniec jeszcze rośnie | Rozważyć jawnie zaplanowane przedłużenie z nowym limitem |
+| Strata walidacyjna nadal regularnie się poprawia | Kontynuować automatycznie po każdej poprawie spełniającej próg |
 | Train dobry, val słaby | Analiza przeuczenia, podziału i błędów; nie zakładać, że więcej czasu wystarczy |
 | Train i val blisko losowych | Ukierunkowana diagnostyka uczenia i wejść, mimo sukcesu małego zbioru |
 | Silne skoki jakości | Analiza dynamiki/LR i ewentualne porównanie stabilizacji |
 | Dobra jakość walidacji utrzymuje się | Zamknąć procedurę, zaplanować niezależne powtórzenia i ocenę generalizacji |
 
-Nie ustalamy sukcesu jako „5000 kroków wykonane”. Raport ma zawierać best/last walidacji, przebieg,
+Raport ma zawierać best/last walidacji, przebieg,
 czas, awarie i ograniczenia. Nie obiecujemy wysokiej jakości po tym budżecie ani optimum parametrów.
 
 ## 5. Po ustaleniu działającego treningu

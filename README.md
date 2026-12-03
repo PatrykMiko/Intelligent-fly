@@ -21,7 +21,7 @@ To model obliczeniowy z interfejsem arytmetycznym, nie dowód zdolności liczeni
 [Wyniki connectomu](docs/wyniki_connectome.md) zawierają źródła, ograniczenia i dokładne pomiary.
 [Spis dokumentacji](docs/README.md) rozdziela bieżące ustalenia od historii eksperymentów.
 
-**Długi trening od zera na całym MaleCNS** jest gotowy do uruchomienia. Limit wynosi 5000 aktualizacji, a early stopping monitoruje stratę walidacyjną. [Instrukcja na Ubuntu, Windows lub WSL2](docs/dlugi_trening.md).
+**Długi trening od zera na całym MaleCNS** jest gotowy do uruchomienia. Trening trwa bez limitu kroków. O zakończeniu decyduje strata walidacyjna. [Instrukcja na Ubuntu, Windows lub WSL2](docs/dlugi_trening.md).
 
 ## Środowisko i sprawdzenie instalacji
 

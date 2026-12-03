@@ -22,7 +22,7 @@ model:
   sparse_backend: fixed_csr
   graph: {kind: npz, path: data/malecns_v1/processed/graph.npz}
 train:
-  steps: 5000
+  steps: null  # Liczbę aktualizacji wyznacza early stopping.
   batch_size: 64
   microbatch_size: 32
   lr: 0.003

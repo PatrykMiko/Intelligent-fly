@@ -71,3 +71,28 @@ def test_tests_only_after_training(tmp_path):
 def test_invalid_policy(tmp_path, options):
     with pytest.raises(ValueError):
         _run([f"train.early_stopping={{{options}}}"], tmp_path)
+
+
+def test_unbounded_resume_crosses_5000_and_resets_patience(tmp_path, monkeypatch):
+    cfg = load_config("experiments/configs/gru.yaml", BASE + [
+        f"out_dir={tmp_path}", "train.steps=null", "train.eval_every=1",
+        "train.early_stopping={patience: 2, min_delta: 0.001, monitor: val_loss}",
+    ])
+    import train.train as trainer
+    evaluate = trainer.evaluate
+    losses = iter([0.60, 0.60, 0.55, 0.55, 0.55])
+
+    def validation(*args):
+        return dict(evaluate(*args), loss=next(losses))
+
+    monkeypatch.setattr(trainer, "evaluate", validation)
+    run(cfg, stop_after=1)
+    # Przenieś licznik zapisu tuż przed dawną granicę, żeby sprawdzić ją w czterech krokach.
+    directory = tmp_path / cfg["name"] / f"seed{cfg['seed']}"
+    ck = load_checkpoint(directory / "last.pt")
+    ck["step"] = 4999
+    torch.save(ck, directory / "last.pt")
+    result = run(cfg, resume=True)
+    assert result["steps_max"] is None
+    assert result["best_step"] == 5001
+    assert result["early_stopped"] and result["steps"] == 5003

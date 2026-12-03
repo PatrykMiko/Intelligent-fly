@@ -62,9 +62,9 @@ Jeśli repozytorium masz już sklonowane, przed pierwszym treningiem wejdź do k
 
 Przygotowanie pobiera około 1,1 GB surowych danych i sprawdza ich sumy kontrolne. Po przerwaniu pobierania ponów tę samą komendę. Mając gotowy katalog `data/malecns_v1/processed/` z projektu, możesz go skopiować pod tę samą ścieżkę. Komenda przygotowania zweryfikuje pliki. Kontrola `--check` potwierdza zgodność grafu oraz wypisuje GPU, VRAM i wersję PyTorch. Po każdej komendzie z błędem usuń jego przyczynę przed przejściem dalej.
 
-Trening zaczyna od świeżych wag i optymalizatora AdamW, z gain 8 i LR 0,003. Każda aktualizacja obejmuje 1024 instrukcje w porcjach po 32. Co 100 aktualizacji model ocenia 512 epizodów walidacyjnych. Pierwsza ocena zapisuje model. Kolejne nadpisują `best.pt`, gdy strata walidacyjna spadnie o **więcej niż 0,001** względem ostatniej zakwalifikowanej poprawy. Po **20 ocenach z rzędu** bez takiej poprawy trening się kończy. Najwcześniejszy stop wypada w kroku 2100, limit w kroku 5000.
+Trening zaczyna od świeżych wag i optymalizatora AdamW, z gain 8 i LR 0,003. Każda aktualizacja obejmuje 1024 instrukcje w porcjach po 32. Co 100 aktualizacji model ocenia 512 epizodów walidacyjnych. Pierwsza ocena zapisuje model. Kolejne nadpisują `best.pt`, gdy strata walidacyjna spadnie o **więcej niż 0,001** względem ostatniej zakwalifikowanej poprawy. Po **20 ocenach z rzędu** bez takiej poprawy trening się kończy. Każda taka poprawa zeruje licznik. Najwcześniejszy automatyczny stop wypada w kroku 2100. Trening może przejść przez krok 5000 i dowolną liczbę kolejnych ocen.
 
-Wcześniejszy pomiar na RTX 4050 Laptop sugeruje około 20–24 h dla pełnego limitu. Na innym GPU sprawdź czas kroków wypisywany w terminalu. Po pierwszych dwóch walidacjach różnica wartości `seconds` dla kroków 100 i 200 w `telemetry.csv` przybliża czas kolejnych 100 aktualizacji razem z oceną. Po kroku 200 do limitu pozostaje 48 takich odcinków.
+Całkowity czas zależy od tempa GPU i liczby popraw na walidacji. Po pierwszych dwóch walidacjach różnica wartości `seconds` dla kroków 100 i 200 w `telemetry.csv` przybliża czas kolejnych 100 aktualizacji razem z oceną.
 
 ## Przerwanie i wznowienie
 

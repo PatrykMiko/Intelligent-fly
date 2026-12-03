@@ -10,7 +10,8 @@ def test_resume_through_launcher_and_cached_completion(tmp_path, monkeypatch):
     cfg.update(out_dir=str(tmp_path), device="cpu")
     cfg["model"]["graph"] = dict(kind="random_layered", n_input=4, n_sensor=3, n_hidden=8,
                                  n_hidden_layers=1, motor_per_leg=1, p_ff=0.8)
-    cfg["train"].update(steps=5, eval_every=1, eval_episodes=1, batch_size=1, num_threads=1)
+    assert cfg["train"]["steps"] is None
+    cfg["train"].update(eval_every=1, eval_episodes=1, batch_size=1, num_threads=1)
     cfg["train"]["early_stopping"].update(patience=2, min_delta=10)
     calls = []
 
@@ -20,6 +21,7 @@ def test_resume_through_launcher_and_cached_completion(tmp_path, monkeypatch):
             run(cfg, stop_after=2)
             raise KeyboardInterrupt
         result = run(cfg, resume=True)
+        assert result["steps_max"] is None
         assert result["steps"] == 3 and result["early_stopped"] and result["best_step"] == 1
         return result
 
