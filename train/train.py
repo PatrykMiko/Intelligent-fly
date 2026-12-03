@@ -2,6 +2,8 @@
 
 python -m train.train --config experiments/configs/rate_best.yaml --set name=nowy_bieg
 python -m train.train --resume runs/nowy_bieg/seed0
+Opcjonalnie train.early_stopping: {patience: 20, min_delta: 0.001, monitor: val_loss}.
+Stan early stoppingu jest zapisywany i wznawiany razem z optymalizatorem.
 Testy są odroczone do scripts.eval_checkpoints; train.evaluate_tests=true włącza je po treningu.
 """
 from __future__ import annotations
@@ -162,6 +164,17 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
         raise ValueError("Niepoprawne rozmiary, interwały lub grad_clip")
     if schedule not in ("constant", "cosine", "validation_gate") or tcfg["eval_protocol"] not in PROTOCOLS:
         raise ValueError("Nieznany harmonogram lub protokół ewaluacji")
+    es = tcfg.get("early_stopping") or None
+    monitor = (es or {}).get("monitor", "val_exact")
+    es_patience = (es or {}).get("patience", 20)
+    es_delta = float((es or {}).get("min_delta", 0.0))
+    if monitor not in ("val_loss", "val_exact"):
+        raise ValueError("early_stopping.monitor musi być val_loss albo val_exact")
+    if es and (not isinstance(es_patience, int) or isinstance(es_patience, bool)
+               or es_patience < 1 or not math.isfinite(es_delta) or es_delta < 0):
+        raise ValueError("early_stopping wymaga dodatniego patience i skończonego min_delta >= 0")
+    if es and schedule == "validation_gate":
+        raise ValueError("early_stopping i validation_gate wymagają osobnych protokołów")
     if stop_after is not None and stop_after < 1:
         raise ValueError("stop_after musi być dodatni")
     if "num_threads" in tcfg:
@@ -178,6 +191,11 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
     gate = ValidationGate(tcfg, ck.get('validation_gate') if ck else None) if schedule == 'validation_gate' else None
     if gate and ck and 'validation_gate' not in ck:
         raise ValueError('Brak stanu validation_gate w checkpointcie')
+    es_state = {"best_score": None, "bad_evals": 0, "stopped": False}
+    if es and ck:
+        if "early_stopping" not in ck:
+            raise ValueError("Brak stanu early_stopping w checkpointcie")
+        es_state = copy.deepcopy(ck["early_stopping"])
     code_hash = source_fingerprint()
     if ck and ck.get("source_sha256", code_hash) != code_hash:
         raise ValueError("Kod zmienił się od zapisu checkpointu; przywróć wersję kodu albo rozpocznij nowy bieg")
@@ -234,6 +252,8 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
             payload["graph_artifact"] = graph_artifact
         if ck and "lineage" in ck:
             payload["lineage"] = ck["lineage"]
+        if es:
+            payload["early_stopping"] = copy.deepcopy(es_state)
         if gate:
             payload['validation_gate'] = copy.deepcopy(gate.state)
         return payload
@@ -252,7 +272,7 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
             atomic_save(checkpoint(0), run_dir / "last.pt")
         try:
             for step in range(start + 1, steps + 1):
-                if gate and step > gate.state['end_step']:
+                if (es and es_state['stopped']) or (gate and step > gate.state['end_step']):
                     step -= 1
                     break
                 model.train()
@@ -286,6 +306,17 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
                                  **{f"lr/{g['group_name']}": g["lr"] for g in opt.param_groups}, **telemetry})
                     mf.flush(); tf.flush()
                     improved = v["exact"] > best_val
+                    if es:
+                        # Ocena wymuszona przez stop_after poza siatką nie zmienia decyzji.
+                        scheduled_eval = step % eval_every == 0 or step == steps
+                        score = -v["loss"] if monitor == "val_loss" else v["exact"]
+                        improved = scheduled_eval and (es_state["best_score"] is None
+                                                       or score > es_state["best_score"] + es_delta)
+                        if improved:
+                            es_state.update(best_score=score, bad_evals=0)
+                        elif scheduled_eval:
+                            es_state["bad_evals"] += 1
+                        es_state["stopped"] = es_state["bad_evals"] >= es_patience
                     if improved:
                         best_val, best_step, best_metrics = v["exact"], step, copy.deepcopy(last_eval)
                     # Redukcja dotyczy następnej aktualizacji; telemetria powyżej opisuje wykonany krok.
@@ -307,6 +338,9 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
                 progress("step_complete", step)
                 if show_progress:
                     print(f"  postęp {step}/{steps}: loss={loss:.5f}, czas={time.perf_counter()-step_started:.2f} s", flush=True)
+                if es and es_state["stopped"]:
+                    print(f"  early stopping w kroku {step}: {monitor}; najlepszy punkt: {best_step}", flush=True)
+                    break
                 if step == stop_after and step < steps:
                     return {"status": "interrupted", "step": step, "run_dir": str(run_dir)}
         except (FloatingPointError, RuntimeError) as exc:
@@ -325,6 +359,8 @@ def run(cfg: dict, *, resume: bool = False, stop_after: int | None = None) -> di
               "eval_episodes": n_eval, "task": cfg.get("task", {}), "graph_sha256": graph_artifact["sha256"] if graph_artifact else None,
               "final_gain": float(model.gain.detach()) if hasattr(model, "gain") else None, "final": last_eval,
               "best": best_metrics, "best_val_exact": best_val, "best_step": best_step}
+    result.update(steps_max=steps, early_stopped=bool(es and es_state["stopped"]),
+                  monitor=monitor, at_best=best_metrics)
     if ck and "lineage" in ck:
         result["lineage"] = ck["lineage"]
     if gate:
